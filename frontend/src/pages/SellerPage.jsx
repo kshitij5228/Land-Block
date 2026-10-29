@@ -127,6 +127,42 @@ export default function SellerPage({
     }
   };
 
+  // Auth Guard: If not signed in with verified account, block access
+  if (!wallet && !currentUser) {
+    return (
+      <div style={{ maxWidth: "620px", margin: "4rem auto", textAlign: "center", padding: "4rem 2.5rem" }} className="light-card">
+        <div style={{
+          width: "56px",
+          height: "56px",
+          borderRadius: "16px",
+          backgroundColor: "#f1f5f9",
+          border: "1px solid #e2e8f0",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          margin: "0 auto 1.5rem",
+          color: "#0f172a"
+        }}>
+          <Lock size={28} />
+        </div>
+        <h2 style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0f172a", marginBottom: "0.75rem" }}>
+          Authentication Required
+        </h2>
+        <p style={{ color: "#64748b", fontSize: "0.95rem", lineHeight: 1.6, marginBottom: "2rem" }}>
+          You must be logged in with a verified <strong>Citizen or Land Owner</strong> account to register properties or list parcels for sale on the blockchain.
+        </p>
+        <div style={{ display: "flex", justifyContent: "center", gap: "1rem" }}>
+          <button onClick={() => onNavigate && onNavigate("login")} className="btn-dark" style={{ padding: "0.75rem 1.8rem" }}>
+            Log In to Continue
+          </button>
+          <button onClick={() => onNavigate && onNavigate("register")} className="btn-outline" style={{ padding: "0.75rem 1.8rem" }}>
+            Register New Account
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{ maxWidth: "860px", margin: "0 auto", padding: "3rem 2rem" }}>
       {/* Header (matching PDF page 7) */}

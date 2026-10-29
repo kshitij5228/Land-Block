@@ -2,7 +2,7 @@
 export const DEPLOYED_CONFIG = {
   "network": "localhost",
   "chainId": 31337,
-  "deployedAt": "2026-10-18T14:06:36.771Z",
+  "deployedAt": "2026-10-29T10:13:49.215Z",
   "contracts": {
     "LandAccessControl": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
     "OwnershipNFT": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",

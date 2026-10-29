@@ -75,6 +75,62 @@ export default function MarketplacePage({
         </p>
       </div>
 
+      {/* Guest Browsing Mode Alert */}
+      {!currentUser && !wallet && (
+        <div style={{
+          backgroundColor: "#f8fafc",
+          border: "1px solid #cbd5e1",
+          borderRadius: "12px",
+          padding: "1.1rem 1.5rem",
+          marginBottom: "2.5rem",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "1rem",
+          boxShadow: "0 1px 2px rgba(0,0,0,0.03)"
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+            <div style={{
+              width: "38px",
+              height: "38px",
+              borderRadius: "8px",
+              backgroundColor: "#e2e8f0",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "#0f172a"
+            }}>
+              <Lock size={19} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "#0f172a" }}>
+                Guest Browsing Mode
+              </div>
+              <div style={{ fontSize: "0.85rem", color: "#64748b" }}>
+                You are viewing properties as a guest. Sign in to buy land or manage deeds.
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: "0.6rem" }}>
+            <button
+              onClick={() => onNavigate && onNavigate("login")}
+              className="btn-dark"
+              style={{ padding: "0.55rem 1.25rem", fontSize: "0.85rem" }}
+            >
+              Log In
+            </button>
+            <button
+              onClick={() => onNavigate && onNavigate("register")}
+              className="btn-outline"
+              style={{ padding: "0.55rem 1.25rem", fontSize: "0.85rem" }}
+            >
+              Register
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Search Bar (matching PDF page 4) */}
       <div style={{
         display: "flex",

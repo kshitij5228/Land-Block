@@ -1,5 +1,5 @@
 import React from "react";
-import { Award, ShieldCheck, QrCode, Building2, ExternalLink } from "lucide-react";
+import { Award, ShieldCheck, QrCode, Building2, ExternalLink, Lock } from "lucide-react";
 import { shortenAddress, getIPFSGatewayUrl } from "../utils/web3";
 
 export default function TitlesPage({ parcels, wallet, currentUser, onNavigate }) {
@@ -9,6 +9,36 @@ export default function TitlesPage({ parcels, wallet, currentUser, onNavigate })
   const myVerifiedParcels = parcels.filter(
     (p) => userAddress && p.currentOwner.toLowerCase() === userAddress && (p.status === 1 || p.status === 3)
   );
+
+  if (!wallet && !currentUser) {
+    return (
+      <div style={{ maxWidth: "600px", margin: "4rem auto", textAlign: "center", padding: "4rem 2rem" }} className="light-card">
+        <div style={{
+          width: "56px",
+          height: "56px",
+          borderRadius: "16px",
+          backgroundColor: "#f1f5f9",
+          border: "1px solid #e2e8f0",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          margin: "0 auto 1.5rem",
+          color: "#0f172a"
+        }}>
+          <Lock size={28} />
+        </div>
+        <h2 style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0f172a", marginBottom: "0.75rem" }}>
+          Authentication Required
+        </h2>
+        <p style={{ color: "#64748b", fontSize: "0.95rem", lineHeight: 1.6, marginBottom: "2rem" }}>
+          Please log in to view your verified <strong>ERC-721 Digital Land Title Certificates</strong> and ownership deeds.
+        </p>
+        <button onClick={() => onNavigate && onNavigate("login")} className="btn-dark" style={{ padding: "0.75rem 2rem" }}>
+          Log In Now
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div style={{ maxWidth: "950px", margin: "0 auto", padding: "3rem 2rem" }}>

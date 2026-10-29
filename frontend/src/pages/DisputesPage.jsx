@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { 
+  Lock,
   Scale, 
   AlertTriangle, 
   CheckCircle2, 
@@ -15,6 +16,7 @@ export default function DisputesPage({
   disputes = [], 
   wallet, 
   currentUser,
+  onNavigate,
   onRaiseDispute, 
   onDismissDispute, 
   onUpholdDispute 
@@ -93,6 +95,37 @@ export default function DisputesPage({
   const activeDisputes = disputes.filter(
     (d) => d.status === "PENDING" || d.status === "UNDER_INVESTIGATION" || d.status === "OPEN"
   );
+
+  // Auth Guard: Only authenticated users can file/view legal disputes
+  if (!wallet && !currentUser) {
+    return (
+      <div style={{ maxWidth: "620px", margin: "4rem auto", textAlign: "center", padding: "4rem 2.5rem" }} className="light-card">
+        <div style={{
+          width: "56px",
+          height: "56px",
+          borderRadius: "16px",
+          backgroundColor: "#fef2f2",
+          border: "1px solid #fee2e2",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          margin: "0 auto 1.5rem",
+          color: "#ef4444"
+        }}>
+          <Lock size={28} />
+        </div>
+        <h2 style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0f172a", marginBottom: "0.75rem" }}>
+          Authentication Required
+        </h2>
+        <p style={{ color: "#64748b", fontSize: "0.95rem", lineHeight: 1.6, marginBottom: "2rem" }}>
+          You must be logged in with a verified account to file an on-chain property dispute or access legal arbitration hearings.
+        </p>
+        <button onClick={() => onNavigate && onNavigate("login")} className="btn-dark" style={{ padding: "0.75rem 2rem" }}>
+          Log In to Access
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div style={{ maxWidth: "860px", margin: "0 auto", padding: "3rem 2rem" }}>

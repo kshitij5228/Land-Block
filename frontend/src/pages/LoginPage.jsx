@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Building2, Mail, Lock, ArrowRight } from "lucide-react";
 import { connectWallet } from "../utils/web3";
 
-export default function LoginPage({ onLoginSuccess, onNavigate }) {
+export default function LoginPage({ authNotice, onLoginSuccess, onNavigate }) {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
@@ -79,6 +79,17 @@ export default function LoginPage({ onLoginSuccess, onNavigate }) {
     }
   };
 
+  // Quick Demo Citizen Login
+  const handleDemoCitizen = () => {
+    const demoCitizen = {
+      fullName: "Rajesh Kumar (Citizen)",
+      role: "citizen",
+      email: "rajesh.kumar@example.com",
+      walletAddress: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    };
+    onLoginSuccess(demoCitizen);
+  };
+
   // Quick Demo Registrar Login
   const handleDemoRegistrar = () => {
     const demoRegistrar = {
@@ -126,6 +137,22 @@ export default function LoginPage({ onLoginSuccess, onNavigate }) {
             Choose your preferred authentication method
           </p>
         </div>
+
+        {authNotice && (
+          <div style={{
+            backgroundColor: "#eff6ff",
+            border: "1px solid #bfdbfe",
+            color: "#1e40af",
+            borderRadius: "8px",
+            padding: "0.85rem 1rem",
+            fontSize: "0.88rem",
+            fontWeight: 600,
+            marginBottom: "1.25rem",
+            lineHeight: 1.4
+          }}>
+            {authNotice}
+          </div>
+        )}
 
         {error && (
           <div style={{
@@ -246,9 +273,29 @@ export default function LoginPage({ onLoginSuccess, onNavigate }) {
         </button>
 
         {/* Demo Link */}
-        <div style={{ textAlign: "center", marginTop: "1rem" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", alignItems: "center", marginTop: "1rem" }}>
+          <button
+            onClick={handleDemoCitizen}
+            type="button"
+            style={{
+              background: "none",
+              border: "none",
+              color: "#0f172a",
+              fontSize: "0.82rem",
+              fontWeight: 700,
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.35rem"
+            }}
+          >
+            <span>Demo 1: Sign In as Citizen (Land Owner)</span>
+            <ArrowRight size={14} />
+          </button>
+
           <button
             onClick={handleDemoRegistrar}
+            type="button"
             style={{
               background: "none",
               border: "none",
@@ -261,7 +308,7 @@ export default function LoginPage({ onLoginSuccess, onNavigate }) {
               gap: "0.35rem"
             }}
           >
-            <span>Demo: Sign In as Government Officer</span>
+            <span>Demo 2: Sign In as Government Registrar</span>
             <ArrowRight size={14} />
           </button>
         </div>

@@ -108,65 +108,70 @@ export default function Navbar({
             <span>Marketplace</span>
           </button>
 
-          <button
-            onClick={() => setActiveTab("seller")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.45rem",
-              padding: "0.5rem 0.85rem",
-              borderRadius: "6px",
-              border: "none",
-              backgroundColor: activeTab === "seller" ? "#f1f5f9" : "transparent",
-              color: activeTab === "seller" ? "#0f172a" : "#64748b",
-              fontWeight: 600,
-              fontSize: "0.9rem",
-              cursor: "pointer",
-            }}
-          >
-            <PlusCircle size={17} />
-            <span>Sell Land</span>
-          </button>
+          {/* Protected Citizen / Seller / Legal Tabs (Visible Only When Logged In) */}
+          {(currentUser || wallet) && (
+            <>
+              <button
+                onClick={() => setActiveTab("seller")}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.45rem",
+                  padding: "0.5rem 0.85rem",
+                  borderRadius: "6px",
+                  border: "none",
+                  backgroundColor: activeTab === "seller" ? "#f1f5f9" : "transparent",
+                  color: activeTab === "seller" ? "#0f172a" : "#64748b",
+                  fontWeight: 600,
+                  fontSize: "0.9rem",
+                  cursor: "pointer",
+                }}
+              >
+                <PlusCircle size={17} />
+                <span>Sell Land</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab("titles")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.45rem",
-              padding: "0.5rem 0.85rem",
-              borderRadius: "6px",
-              border: "none",
-              backgroundColor: activeTab === "titles" ? "#f1f5f9" : "transparent",
-              color: activeTab === "titles" ? "#0f172a" : "#64748b",
-              fontWeight: 600,
-              fontSize: "0.9rem",
-              cursor: "pointer",
-            }}
-          >
-            <Award size={17} />
-            <span>Titles</span>
-          </button>
+              <button
+                onClick={() => setActiveTab("titles")}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.45rem",
+                  padding: "0.5rem 0.85rem",
+                  borderRadius: "6px",
+                  border: "none",
+                  backgroundColor: activeTab === "titles" ? "#f1f5f9" : "transparent",
+                  color: activeTab === "titles" ? "#0f172a" : "#64748b",
+                  fontWeight: 600,
+                  fontSize: "0.9rem",
+                  cursor: "pointer",
+                }}
+              >
+                <Award size={17} />
+                <span>Titles</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab("disputes")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.45rem",
-              padding: "0.5rem 0.85rem",
-              borderRadius: "6px",
-              border: "none",
-              backgroundColor: activeTab === "disputes" ? "#f1f5f9" : "transparent",
-              color: activeTab === "disputes" ? "#0f172a" : "#64748b",
-              fontWeight: 600,
-              fontSize: "0.9rem",
-              cursor: "pointer",
-            }}
-          >
-            <Scale size={17} />
-            <span>Disputes</span>
-          </button>
+              <button
+                onClick={() => setActiveTab("disputes")}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.45rem",
+                  padding: "0.5rem 0.85rem",
+                  borderRadius: "6px",
+                  border: "none",
+                  backgroundColor: activeTab === "disputes" ? "#f1f5f9" : "transparent",
+                  color: activeTab === "disputes" ? "#0f172a" : "#64748b",
+                  fontWeight: 600,
+                  fontSize: "0.9rem",
+                  cursor: "pointer",
+                }}
+              >
+                <Scale size={17} />
+                <span>Disputes</span>
+              </button>
+            </>
+          )}
 
           {/* Show Registrar portal if registrar role or registrar wallet */}
           {(currentUser?.role === "registrar" || wallet?.isRegistrar) && (

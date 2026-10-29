@@ -20,6 +20,7 @@ import {
 export default function App() {
   const [activeTab, setActiveTab] = useState("home");
   const [wallet, setWallet] = useState(null);
+  const [authNotice, setAuthNotice] = useState("");
   const [currentUser, setCurrentUser] = useState(() => {
     try {
       const saved = localStorage.getItem("landblock_user");
@@ -28,6 +29,19 @@ export default function App() {
       return null;
     }
   });
+
+  // Route Guard for Protected Tabs
+  const handleNavigate = (tab) => {
+    const isAuthed = Boolean(currentUser || wallet);
+    const protectedTabs = ["seller", "titles", "disputes", "registrar"];
+    if (!isAuthed && protectedTabs.includes(tab)) {
+      setAuthNotice("🔒 Authentication Required: Please sign in or connect your wallet to access this section.");
+      setActiveTab("login");
+      return;
+    }
+    setAuthNotice("");
+    setActiveTab(tab);
+  };
 
   // Start with completely empty real data
   const [parcels, setParcels] = useState([]);
@@ -190,6 +204,11 @@ export default function App() {
 
   // Land Operations (Register, Verify, Buy, List)
   const handleRegisterLand = async ({ ipfsDocCID, propertyLocation, areaSqFt, propertyType }) => {
+    if (!wallet && !currentUser) {
+      alert("Authentication Required: You must be logged in to register or sell land.");
+      handleNavigate("login");
+      return;
+    }
     const activeSigner = wallet?.signer;
     if (activeSigner) {
       try {
@@ -403,7 +422,7 @@ export default function App() {
       {/* Top Navbar */}
       <Navbar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleNavigate}
         wallet={wallet}
         currentUser={currentUser}
         onLogout={handleLogout}
@@ -411,14 +430,15 @@ export default function App() {
 
       {/* Main Pages */}
       <main style={{ flex: 1 }}>
-        {activeTab === "home" && <HomePage onNavigate={setActiveTab} />}
+        {activeTab === "home" && <HomePage onNavigate={handleNavigate} />}
 
         {activeTab === "marketplace" && (
           <MarketplacePage
             parcels={parcels}
             wallet={wallet}
+            currentUser={currentUser}
             onBuyLand={handleBuyLand}
-            onNavigate={setActiveTab}
+            onNavigate={handleNavigate}
           />
         )}
 
@@ -430,6 +450,7 @@ export default function App() {
             onRegisterLand={handleRegisterLand}
             onListForSale={handleListForSale}
             onDelistLand={handleDelistLand}
+            onNavigate={handleNavigate}
           />
         )}
 
@@ -438,7 +459,7 @@ export default function App() {
             parcels={parcels}
             wallet={wallet}
             currentUser={currentUser}
-            onNavigate={setActiveTab}
+            onNavigate={handleNavigate}
           />
         )}
 
@@ -450,6 +471,7 @@ export default function App() {
             onRaiseDispute={handleRaiseDispute}
             onDismissDispute={handleDismissDispute}
             onUpholdDispute={handleUpholdDispute}
+            onNavigate={handleNavigate}
           />
         )}
 
@@ -464,21 +486,22 @@ export default function App() {
 
         {activeTab === "login" && (
           <LoginPage
+            authNotice={authNotice}
             onLoginSuccess={handleLoginSuccess}
-            onNavigate={setActiveTab}
+            onNavigate={handleNavigate}
           />
         )}
 
         {activeTab === "register" && (
           <RegisterPage
             onRegisterSuccess={handleRegisterSuccess}
-            onNavigate={setActiveTab}
+            onNavigate={handleNavigate}
           />
         )}
       </main>
 
       {/* Footer */}
-      <Footer onNavigate={setActiveTab} />
+      <Footer onNavigate={handleNavigate} />
     </div>
   );
 }
