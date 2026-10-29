@@ -1,0 +1,34 @@
+{
+  "name": "land-registry",
+  "version": "1.0.0",
+  "description": "Decentralized Blockchain Land Registry System with Smart Contracts, IPFS, and ERC-721 Deeds",
+  "main": "index.js",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "deploy:local": "hardhat run scripts/deploy.js",
+    "deploy:sepolia": "hardhat run scripts/deploy.js --network sepolia",
+    "export-config": "node scripts/exportFrontendConfig.js",
+    "backend": "npm --prefix backend start",
+    "frontend": "npm --prefix frontend dev",
+    "build:frontend": "npm --prefix frontend run build"
+  },
+  "keywords": [
+    "blockchain",
+    "land-registry",
+    "smart-contracts",
+    "ethereum",
+    "erc-721",
+    "ipfs"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@openzeppelin/contracts": "^5.6.1"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^6.1.2",
+    "dotenv": "^18.0.8",
+    "hardhat": "^2.29.1"
+  }
+}
