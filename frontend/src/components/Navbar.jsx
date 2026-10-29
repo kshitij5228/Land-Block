@@ -109,7 +109,7 @@ export default function Navbar({
           </button>
 
           {/* Protected Citizen / Seller / Legal Tabs (Visible Only When Logged In) */}
-          {(currentUser || wallet) && (
+          {currentUser && (
             <>
               <button
                 onClick={() => setActiveTab("seller")}
@@ -199,7 +199,7 @@ export default function Navbar({
 
         {/* Right Auth / Profile Section */}
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          {currentUser || wallet ? (
+          {currentUser ? (
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
               <div style={{ textAlign: "right", lineHeight: 1.2 }}>
                 <div style={{

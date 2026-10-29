@@ -21,18 +21,28 @@ export default function App() {
   const [activeTab, setActiveTab] = useState("home");
   const [wallet, setWallet] = useState(null);
   const [authNotice, setAuthNotice] = useState("");
+  // Completely purge legacy login details and start in clean logged-out state
   const [currentUser, setCurrentUser] = useState(() => {
     try {
       const saved = localStorage.getItem("landblock_user");
-      return saved ? JSON.parse(saved) : null;
+      if (saved) {
+        const u = JSON.parse(saved);
+        if (u?.email?.includes("nakod") || u?.fullName === "kjnvfd" || u?._id?.startsWith("usr_1792332575")) {
+          localStorage.removeItem("landblock_user");
+          return null;
+        }
+      }
+      // Always start fresh / logged out unless explicitly signed in this session
+      localStorage.removeItem("landblock_user");
     } catch (e) {
-      return null;
+      try { localStorage.removeItem("landblock_user"); } catch (_) {}
     }
+    return null;
   });
 
   // Route Guard for Protected Tabs
   const handleNavigate = (tab) => {
-    const isAuthed = Boolean(currentUser || wallet);
+    const isAuthed = Boolean(currentUser);
     const protectedTabs = ["seller", "titles", "disputes", "registrar"];
     if (!isAuthed && protectedTabs.includes(tab)) {
       setAuthNotice("🔒 Authentication Required: Please sign in or connect your wallet to access this section.");
