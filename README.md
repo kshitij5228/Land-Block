@@ -1,123 +1,131 @@
-# 🗺️ Blockchain Land Registry System (LandBlock)
-### *A Transparent, Secure, and Tamper-Proof Land Title Registry with ERC-721 Tokenization & IPFS*
+# LandBlock
 
-[![Solidity](https://img.shields.io/badge/Solidity-0.8.24-363636?logo=solidity)](https://soliditylang.org/)
-[![Hardhat](https://img.shields.io/badge/Hardhat-2.29.1-yellow?logo=ethereum)](https://hardhat.org/)
-[![OpenZeppelin](https://img.shields.io/badge/OpenZeppelin-5.6.1-4E5EE4?logo=openzeppelin)](https://openzeppelin.com/)
-[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
-[![IPFS](https://img.shields.io/badge/Storage-IPFS%20%2F%20Pinata-65C2CB?logo=ipfs)](https://pinata.cloud/)
-[![Tests](https://img.shields.io/badge/Tests-19%20Passing-brightgreen)](#)
+A decentralized land registry built on Ethereum, IPFS, Express, and React. Owners register parcels with deeds stored on IPFS, government registrars verify submissions and mint ERC-721 title tokens, and ownership transfers or dispute freezes are enforced by smart contracts.
 
----
-
-## 🎯 System Overview
-
-LandBlock solves the friction, corruption, double-selling, and dispute bottlenecks of traditional land record offices by introducing an immutable, cryptographic registry built on Ethereum.
+## Layout
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                                                                 │
-│   PART 1              PART 2              PART 3      PART 4    │
-│  Frontend            Backend               IPFS     Blockchain  │
-│  (React + Vite) ──►  (Express API)  ──►  (Pinata) + (Hardhat /  │
-│  • Buyer Portal      • Multer Upload     • PDFs       Sepolia)  │
-│  • Seller Studio     • Mongoose Index    • Photos   • Contracts │
-│  • Registrar Node    • Event Syncer      • Metadata • NFTs      │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
+contracts/   Solidity 0.8.24 smart contracts (Hardhat + OpenZeppelin v5)
+scripts/     Deployment script and frontend config/ABI exporter
+test/        Hardhat contract tests
+backend/     Express API (auth, Pinata/local IPFS uploads, optional MongoDB event sync)
+frontend/    React 18 + Vite 6 web app
 ```
 
----
+## Smart contracts
 
-## 🧩 Smart Contract Architecture (`contracts/`)
+| Contract | Purpose |
+| --- | --- |
+| `LandAccessControl.sol` | Role management for `DEFAULT_ADMIN_ROLE`, `REGISTRAR_ROLE`, and `INSPECTOR_ROLE`. |
+| `OwnershipNFT.sol` | ERC-721 token (`BLAND`) representing verified title deeds. Token ID equals `parcelId`. |
+| `LandRegistry.sol` | Core state machine: `registerLand`, `verifyLand`, `rejectLand`, `listLandForSale`, `delistLand`, `buyLand`, and `transferLand`. |
+| `DisputeResolution.sol` | Lets claimants lock a parcel with evidence (`raiseDispute`). Registrars can call `markUnderInvestigation`, `dismissDispute`, or `upholdDispute`. |
 
-1. **[`LandAccessControl.sol`](file:///d:/land%20block/land-registry/contracts/LandAccessControl.sol)**
-   - Role-Based Access Control (RBAC).
-   - Roles: `DEFAULT_ADMIN_ROLE`, `REGISTRAR_ROLE` (Government Registrar / TNCA node), `INSPECTOR_ROLE` (Surveyor).
+`buyLand` uses OpenZeppelin `ReentrancyGuard` and updates ownership before transferring the title NFT, paying the seller, and refunding excess ETH.
 
-2. **[`OwnershipNFT.sol`](file:///d:/land%20block/land-registry/contracts/OwnershipNFT.sol)**
-   - OpenZeppelin **ERC-721** Token (`BLAND`) with token URI storage.
-   - Synchronized with `LandRegistry` so title deeds cannot be out-of-band transferred or desynchronized from the official legal state.
+## Requirements
 
-3. **[`LandRegistry.sol`](file:///d:/land%20block/land-registry/contracts/LandRegistry.sol)**
-   - Core state machine:
-     - `registerLand(ipfsDocCID, propertyLocation, areaSqFt)`
-     - `verifyLand(parcelId, tokenURI)` — mints ERC-721 deed NFT to owner.
-     - `rejectLand(parcelId, reason)` — immutably records rejection grounds.
-     - `listLandForSale(parcelId, priceWei)` & `delistLand(parcelId)`
-     - `buyLand(parcelId)` — atomic non-reentrant ETH transfer to seller, excess refund, and NFT title handover.
-     - `transferLand(parcelId, to)` — direct gift or inheritance transfer.
+- Node.js 18+
+- MetaMask browser extension
+- Optional: MongoDB (for off-chain indexing/search) and a Pinata account (for cloud IPFS pinning)
 
-4. **[`DisputeResolution.sol`](file:///d:/land%20block/land-registry/contracts/DisputeResolution.sol)**
-   - Allows claimants to contest fraudulent registrations with IPFS evidence.
-   - Calls `lockParcelForDispute()` to halt sale listings and transfers.
-   - Registrar can investigate, dismiss (unfreezes parcel), or uphold (awards ownership & NFT title to rightful heir).
+## Local setup
 
----
+### Install dependencies
 
-## 🚀 Quickstart Guide
-
-### 1. Run Automated Contract Tests (19 Passing)
 ```bash
-npm test
+npm install
+npm --prefix backend install
+npm --prefix frontend install
 ```
 
-### 2. Deploy Contracts Locally
-```bash
-npm run deploy:local
-```
-Outputs contract addresses to `deployed-addresses.json` and updates `frontend/src/contracts/contractsConfig.js`.
+### Environment variables
 
-### 3. Deploy on Sepolia Testnet
-Configure your `.env` (use `.env.example` as reference):
-```env
-SEPOLIA_RPC_URL=https://sepolia.infura.io/v3/YOUR_INFURA_KEY
-PRIVATE_KEY=your_private_key_without_0x
-```
-Then run:
+Copy `.env.example` to `.env` and fill in values as needed:
+
 ```bash
-npm run deploy:sepolia
+cp .env.example .env
 ```
 
-### 4. Start Backend Server (Port 5000)
+- `LOCAL_RPC_URL` defaults to `http://127.0.0.1:8545`.
+- Leaving Pinata variables blank switches uploads to a local SHA-256 fallback in `backend/uploads/`.
+- If MongoDB is unreachable, user accounts fall back to `backend/data/users.json` and the frontend continues reading parcel and dispute state directly from the RPC node.
+
+### Run everything (Windows)
+
+```bat
+start.bat
+```
+
+This starts a local Hardhat node on port `8545`, deploys the contracts, regenerates `frontend/src/contracts/contractsConfig.js`, starts the backend on port `5000`, and starts the frontend on port `3000`. Stop all services with `stop.bat`.
+
+### Run manually
+
 ```bash
+# Terminal 1: local chain
+npx hardhat node
+
+# Terminal 2: deploy contracts and export ABIs/addresses
+npx hardhat run scripts/deploy.js --network localhost
+node scripts/exportFrontendConfig.js
+
+# Terminal 3: backend API
 npm run backend
-```
-- IPFS Pinata file upload: `POST /api/ipfs/upload-file`
-- IPFS metadata upload: `POST /api/ipfs/upload-metadata`
-- Fast land search and query: `GET /api/lands`
-- Blockchain live event synchronizer
 
-### 5. Start React Frontend (Port 3000)
-```bash
+# Terminal 4: frontend dev server
 npm run frontend
 ```
-Open **[http://localhost:3000](http://localhost:3000)** in your browser with MetaMask.
 
----
+Open `http://localhost:3000`. To sign transactions, add Hardhat localhost to MetaMask:
 
-## 👥 Role-Based Portal Capabilities
+- RPC URL: `http://127.0.0.1:8545`
+- Chain ID: `31337`
+- Currency symbol: `ETH`
 
-| Portal | Target User | Capabilities |
-|--------|-------------|--------------|
-| **Public & Marketplace** | 🌐 Guest / Buyer | Overview, search/filter/sort listed parcels, inspect deeds & provenance drawer, atomic ETH purchase with confirmation modal. |
-| **Citizen Workspace** | 🧑 Land Owner | Dashboard KPIs, 6-step KYC registration, register land with IPFS deed upload, list/delist/transfer properties, printable ERC-721 title folios with live contract verification, file disputes. |
-| **Registrar Console** | 🏛️ Govt. Officer | Two-column application review workbench, masked KYC lookup, ERC-721 metadata upload & `verifyLand` minting, reject with reason, investigate/dismiss/uphold disputes, CSV export reports. |
-| **Surveyor Console** | 🧭 Field Inspector | Read-only pending parcel queue, document inspection, draft IPFS site-photo uploads (no approval/dispute permissions; report persistence API not yet implemented). |
+`scripts/deploy.js` assigns `REGISTRAR_ROLE` to `REGISTRAR_ADDRESS` from `.env` (or Hardhat account `#1` by default) and `INSPECTOR_ROLE` to account `#2`.
 
----
+## Tests and build
 
-## ℹ️ Known Limitations & Integration Notes
-- Local read-only contract queries connect directly to `http://127.0.0.1:8545` when `deployed-addresses.json` targets chain `31337`; MetaMask must still be switched to Localhost `8545` (Chain ID `31337`) to sign transactions.
-- Surveyor assignment & inspection-report storage, password reset, profile editing, and registrar "request additional documents" messaging are not yet implemented in the backend/contracts and are marked clearly in the UI.
-- Backend auth demo stores plaintext passwords and looks up wallets by address without signature verification. Do not deploy directly to production without adding password hashing (e.g., bcrypt/argon2), signed wallet auth (SIWE), and JWT session enforcement.
+```bash
+npm test                 # runs 19 contract tests in test/LandRegistry.test.js
+npm run build:frontend   # builds production frontend bundle into frontend/dist/
+```
 
----
+## Deploy to Sepolia
 
-## 🎓 Academic Contributions (Mapping to Literature)
+Set `SEPOLIA_RPC_URL` and `PRIVATE_KEY` in `.env`, then run:
 
-1. **Tri-Layer Architecture**: SSI + IPFS + Smart Contracts (closing gaps identified in Paper 1 & 15).
-2. **ERC-721 Tokenized Title Deeds**: 1:1 synchronization between on-chain legal registry and digital deed tokens.
-3. **TNCA Trusted Node Model**: Government registrars act as authorized certification authorities (concept from Paper 5).
-4. **On-Chain Legal Dispute Arbitration**: Guaranteed protection against unauthorized sales during active litigation.
-5. **India-Specific Land Governance**: Compatible with Khasra/survey demarcations and Aadhaar/DID SSI credential structures.
+```bash
+npm run deploy:sepolia
+node scripts/exportFrontendConfig.js
+```
+
+## Backend API
+
+| Endpoint | Method | Description |
+| --- | --- | --- |
+| `/api/health` | `GET` | Service, MongoDB, and Pinata configuration status |
+| `/api/auth/register` | `POST` | Register citizen, registrar, or surveyor profile |
+| `/api/auth/login` | `POST` | Email or phone + password login |
+| `/api/auth/wallet-login` | `POST` | Look up profile by wallet address |
+| `/api/auth/me/:identifier` | `GET` | Fetch profile by wallet address or email |
+| `/api/ipfs/upload-file` | `POST` | Upload document (`document` multipart field, 25 MB limit) |
+| `/api/ipfs/upload-metadata` | `POST` | Upload ERC-721 title metadata JSON |
+| `/api/ipfs/:cid` | `GET` | Serve file from local cache, Pinata gateway, or public `ipfs.io` |
+| `/api/lands`, `/api/lands/stats`, `/api/lands/:parcelId` | `GET` | Query indexed parcels (requires MongoDB) |
+| `/api/disputes`, `/api/disputes/:disputeId` | `GET` | Query indexed disputes (requires MongoDB) |
+
+## Frontend roles
+
+- **Citizen**: register parcels with deed upload, track application status, list/delist/transfer properties, browse and buy listed plots, view printable ERC-721 title folios with live contract verification, and file disputes.
+- **Registrar**: review pending filings, inspect applicant profiles (when registered in the backend) and IPFS deeds, publish metadata and approve (`verifyLand`), reject with a recorded reason, manage disputes, and export CSV reports.
+- **Surveyor**: read-only view of pending parcels and document links, plus draft IPFS photo uploads. Surveyors have no approval or dispute-resolution permissions.
+
+## Known limitations
+
+- **Surveyor workflow**: `INSPECTOR_ROLE` exists on-chain, but there is no inspector assignment, `startInspection`, or report-storage endpoint/contract method yet.
+- **Auth security**: demo passwords are stored in plaintext, `JWT_SECRET` is unused, and `/api/auth/wallet-login` does not verify a cryptographic signature. Do not deploy this auth layer to production as-is.
+- **Account endpoints**: password reset, profile editing, and password change APIs are not implemented.
+- **Contract schema**: `LandRegistry.registerLand` stores only `ipfsDocCID`, `propertyLocation`, and `areaSqFt` on-chain (not `propertyType`, extra photos, or a pending-documents status).
+- **NFT transfer lock**: `OwnershipNFT` does not override standard ERC-721 `transferFrom`/`safeTransferFrom` to block direct out-of-band transfers.
+- **Event sync**: `backend/services/blockchainSync.js` listens to live events only and skips startup when MongoDB is offline.
