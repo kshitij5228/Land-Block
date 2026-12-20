@@ -49,10 +49,16 @@ async function uploadFileToIPFS(filePath, originalFilename) {
       });
 
       const cid = res.data.IpfsHash;
+      // Also cache in local uploads directory for ultra-fast instant resolution
+      try {
+        const persistentPath = path.join(uploadsDir, `${cid}-${originalFilename || "file"}`);
+        fs.copyFileSync(filePath, persistentPath);
+      } catch (_) {}
+
       return {
         success: true,
         cid,
-        gatewayUrl: `https://gateway.pinata.cloud/ipfs/${cid}`,
+        gatewayUrl: `/api/ipfs/${cid}`,
         provider: "pinata",
       };
     } catch (error) {
@@ -72,7 +78,7 @@ async function uploadFileToIPFS(filePath, originalFilename) {
   return {
     success: true,
     cid: simulatedCID,
-    gatewayUrl: `/uploads/${path.basename(persistentPath)}`,
+    gatewayUrl: `/api/ipfs/${simulatedCID}`,
     provider: "local-emulator",
     simulated: true,
   };

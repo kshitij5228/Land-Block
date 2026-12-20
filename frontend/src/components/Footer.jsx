@@ -1,116 +1,92 @@
 import React from "react";
-import { Building2 } from "lucide-react";
+import { BrandMark } from "./ui/Primitives";
+import { DEPLOYED_CONFIG, shortenAddress } from "../utils/web3";
 
-export default function Footer({ onNavigate }) {
+export default function Footer({ onNavigate, compact = false }) {
+  const year = new Date().getFullYear();
+
+  if (compact) {
+    return (
+      <footer
+        style={{
+          borderTop: "1px solid var(--rule)",
+          padding: "1rem 1.5rem",
+          fontSize: "0.78rem",
+          color: "var(--ink-faint)",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "0.5rem",
+        }}
+      >
+        <span>© {year} LandBlock Registry</span>
+        <span className="hash" style={{ fontSize: "0.74rem" }}>
+          {DEPLOYED_CONFIG?.network || "localhost"} (chain {DEPLOYED_CONFIG?.chainId || "—"})
+          {DEPLOYED_CONFIG?.contracts?.LandRegistry ? `  ${shortenAddress(DEPLOYED_CONFIG.contracts.LandRegistry)}` : ""}
+        </span>
+      </footer>
+    );
+  }
+
   return (
-    <footer style={{
-      backgroundColor: "#ffffff",
-      borderTop: "1px solid #e2e8f0",
-      padding: "4rem 2rem 2rem",
-      marginTop: "5rem",
-      color: "#64748b",
-      fontSize: "0.88rem",
-    }}>
-      <div style={{ maxWidth: "1350px", margin: "0 auto" }}>
-        <div style={{
-          display: "grid",
-          gridTemplateColumns: "2fr 1fr 1fr",
-          gap: "3rem",
-          marginBottom: "3.5rem",
-        }}>
-          {/* Col 1: Brand Info */}
+    <footer className="pub-footer">
+      <div className="pub-footer-inner">
+        <div className="pub-footer-cols">
           <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", marginBottom: "1rem" }}>
-              <div style={{
-                width: "32px",
-                height: "32px",
-                borderRadius: "6px",
-                backgroundColor: "#0f172a",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#ffffff"
-              }}>
-                <Building2 size={18} />
-              </div>
-              <span style={{
-                fontFamily: "var(--font-heading)",
-                fontSize: "1.2rem",
-                fontWeight: 800,
-                color: "#0f172a",
-              }}>
-                LandBlock
-              </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginBottom: "0.75rem" }}>
+              <BrandMark size={20} />
+              <span className="brand-wordmark" style={{ fontSize: "1rem" }}>LandBlock</span>
             </div>
-            <p style={{ lineHeight: 1.6, color: "#64748b", maxWidth: "380px" }}>
-              The world's first decentralized land registry system designed for governments and citizens to trade property with absolute trust.
+            <p style={{ lineHeight: 1.6, maxWidth: 320, fontSize: "0.84rem" }}>
+              Verifiable land title registration, registrar approval, ERC-721 deed folios, and on-chain dispute arbitration backed by Ethereum and IPFS.
             </p>
           </div>
 
-          {/* Col 2: Platform Links */}
           <div>
-            <h4 style={{ color: "#0f172a", fontWeight: 700, marginBottom: "1rem", fontSize: "0.92rem" }}>
-              Platform
-            </h4>
-            <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-              <li>
-                <button
-                  onClick={() => onNavigate && onNavigate("marketplace")}
-                  style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", fontSize: "0.88rem" }}
-                >
-                  Marketplace
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onNavigate && onNavigate("seller")}
-                  style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", fontSize: "0.88rem" }}
-                >
-                  Sell Land
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onNavigate && onNavigate("titles")}
-                  style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", fontSize: "0.88rem" }}
-                >
-                  Digital Titles
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onNavigate && onNavigate("disputes")}
-                  style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", fontSize: "0.88rem" }}
-                >
-                  Disputes
-                </button>
-              </li>
+            <h4>Registry</h4>
+            <ul>
+              <li><button type="button" className="footer-nav-btn" onClick={() => onNavigate?.("home")}>Overview</button></li>
+              <li><button type="button" className="footer-nav-btn" onClick={() => onNavigate?.("marketplace")}>Marketplace</button></li>
+              <li><button type="button" className="footer-nav-btn" onClick={() => onNavigate?.("register-land")}>Register land</button></li>
+              <li><button type="button" className="footer-nav-btn" onClick={() => onNavigate?.("titles")}>Digital titles</button></li>
+              <li><button type="button" className="footer-nav-btn" onClick={() => onNavigate?.("disputes")}>Disputes</button></li>
             </ul>
           </div>
 
-          {/* Col 3: Company */}
           <div>
-            <h4 style={{ color: "#0f172a", fontWeight: 700, marginBottom: "1rem", fontSize: "0.92rem" }}>
-              Company
-            </h4>
-            <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-              <li><span style={{ cursor: "pointer" }}>About Us</span></li>
-              <li><span style={{ cursor: "pointer" }}>Legal</span></li>
-              <li><span style={{ cursor: "pointer" }}>Privacy Policy</span></li>
-              <li><span style={{ cursor: "pointer" }}>Contact</span></li>
+            <h4>Portals</h4>
+            <ul>
+              <li><button type="button" className="footer-nav-btn" onClick={() => onNavigate?.("login")}>Sign in</button></li>
+              <li><button type="button" className="footer-nav-btn" onClick={() => onNavigate?.("register")}>Create account</button></li>
+              <li><button type="button" className="footer-nav-btn" onClick={() => onNavigate?.("citizen-dashboard")}>Citizen workspace</button></li>
+              <li><button type="button" className="footer-nav-btn" onClick={() => onNavigate?.("registrar-dashboard")}>Registrar console</button></li>
+              <li><button type="button" className="footer-nav-btn" onClick={() => onNavigate?.("surveyor-dashboard")}>Surveyor console</button></li>
             </ul>
+          </div>
+
+          <div>
+            <h4>Deployment reference</h4>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.38rem", fontSize: "0.81rem" }}>
+              <div>Network: <strong style={{ color: "var(--ink)" }}>{DEPLOYED_CONFIG?.network || "unconfigured"}</strong></div>
+              <div>Chain ID: <span className="tabular">{DEPLOYED_CONFIG?.chainId || "—"}</span></div>
+              {DEPLOYED_CONFIG?.contracts?.LandRegistry && (
+                <div className="hash" style={{ fontSize: "0.75rem" }}>
+                  Registry {shortenAddress(DEPLOYED_CONFIG.contracts.LandRegistry)}
+                </div>
+              )}
+              {DEPLOYED_CONFIG?.contracts?.OwnershipNFT && (
+                <div className="hash" style={{ fontSize: "0.75rem" }}>
+                  Title NFT {shortenAddress(DEPLOYED_CONFIG.contracts.OwnershipNFT)}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Bottom Bar */}
-        <div style={{
-          borderTop: "1px solid #e2e8f0",
-          paddingTop: "1.5rem",
-          textAlign: "center",
-          fontSize: "0.82rem",
-          color: "#94a3b8",
-        }}>
-          © 2024 LandBlock - Civic Blockchain Registry. All rights reserved.
+        <div className="pub-footer-bottom">
+          <span>© {year} LandBlock. All records queried directly from deployed contracts and IPFS.</span>
+          <span>Ethereum smart contracts · OpenZeppelin access control</span>
         </div>
       </div>
     </footer>

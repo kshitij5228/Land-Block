@@ -1,856 +1,647 @@
-import React, { useState } from "react";
-import { 
-  User, 
-  Shield, 
-  Building2, 
-  UploadCloud, 
-  CheckCircle2, 
-  ArrowRight, 
-  ArrowLeft,
+import React, { useState, useEffect } from "react";
+import {
+  Check,
+  UploadCloud,
+  FileText,
+  ExternalLink,
   Wallet,
-  Lock,
-  Mail,
-  Phone,
-  FileText
+  Loader2,
+  Eye,
+  EyeOff,
 } from "lucide-react";
-import { connectWallet, shortenAddress } from "../utils/web3";
+import { connectWallet, getIPFSGatewayUrl, maskSensitiveId } from "../utils/web3";
+import { Notice, ErrorSummary } from "../components/ui/Primitives";
+
+const STEPS = [
+  { num: 1, title: "Account type", desc: "Choose your registry role" },
+  { num: 2, title: "Personal details", desc: "Legal name and contact" },
+  { num: 3, title: "Identity verification", desc: "ID numbers and proof" },
+  { num: 4, title: "Residential address", desc: "Jurisdiction records" },
+  { num: 5, title: "Wallet connection", desc: "Bind MetaMask address" },
+  { num: 6, title: "Review and finish", desc: "Password and declaration" },
+];
 
 export default function RegisterPage({ onRegisterSuccess, onNavigate }) {
-  const [currentStep, setCurrentStep] = useState(1);
-
-  // Form Data
+  const [step, setStep] = useState(1);
   const [formData, setFormData] = useState({
-    // Step 1: Role
-    role: "citizen", // "citizen", "registrar", "surveyor"
+    role: "citizen",
     officerId: "",
     departmentCode: "",
-    // Step 2: Personal
     fullName: "",
     fatherOrSpouseName: "",
     dob: "",
     gender: "male",
     email: "",
     phone: "",
-    // Step 3: KYC
     aadhaarNumber: "",
     panNumber: "",
     kycDocCID: "",
-    // Step 4: Address
     state: "",
     district: "",
     tehsil: "",
     cityVillage: "",
     pinCode: "",
-    // Step 5: Wallet
     walletAddress: "",
-    // Step 6: Security
     password: "",
     confirmPassword: "",
     acceptedTerms: false,
   });
 
-  const [walletConnected, setWalletConnected] = useState(false);
-  const [uploadingKyc, setUploadingKyc] = useState(false);
+  const [kycFile, setKycFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadPct, setUploadPct] = useState(0);
+  const [connecting, setConnecting] = useState(false);
+  const [walletInfo, setWalletInfo] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [serverError, setServerError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
 
-  const steps = [
-    { num: 1, label: "ACCOUNT TYPE" },
-    { num: 2, label: "PERSONAL DETAILS" },
-    { num: 3, label: "IDENTITY & KYC" },
-    { num: 4, label: "RESIDENTIAL ADDRESS" },
-    { num: 5, label: "WALLET BINDING" },
-    { num: 6, label: "FINALIZE" },
-  ];
+  useEffect(() => {
+    return () => {
+      if (kycFile?.previewUrl) URL.revokeObjectURL(kycFile.previewUrl);
+    };
+  }, [kycFile]);
 
-  const updateField = (field, value) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
+  const setField = (k, v) => {
+    setFormData((p) => ({ ...p, [k]: v }));
+    if (fieldErrors[k]) setFieldErrors((p) => ({ ...p, [k]: "" }));
+    if (serverError) setServerError("");
   };
 
-  // Upload KYC Doc
   const handleKycUpload = async (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (!file) return;
-
-    setUploadingKyc(true);
-    setError("");
-
+    if (file.size > 15 * 1024 * 1024) {
+      setServerError("Identity proof must be 15 MB or smaller.");
+      return;
+    }
+    const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
+    setUploading(true);
+    setUploadPct(35);
+    setServerError("");
     try {
-      const data = new FormData();
-      data.append("document", file);
-
-      const res = await fetch("/api/ipfs/upload-file", {
-        method: "POST",
-        body: data,
-      });
-      const result = await res.json();
-      if (!res.ok || !result.success) {
-        throw new Error(result.error || "Failed to upload document");
-      }
-      updateField("kycDocCID", result.cid);
+      const fd = new FormData();
+      fd.append("document", file);
+      setUploadPct(70);
+      const res = await fetch("/api/ipfs/upload-file", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || "Upload failed.");
+      setUploadPct(100);
+      setField("kycDocCID", data.cid);
+      setKycFile({ name: file.name, size: file.size, previewUrl, provider: data.provider });
     } catch (err) {
-      setError("KYC Document upload failed: " + err.message);
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setUploadPct(0);
+      setServerError(`Identity document upload failed: ${err.message}`);
     } finally {
-      setUploadingKyc(false);
+      setUploading(false);
     }
   };
 
-  // Connect Wallet
-  const handleConnectWallet = async () => {
+  const handleConnect = async () => {
+    setConnecting(true);
+    setServerError("");
     try {
       const w = await connectWallet();
-      updateField("walletAddress", w.address);
-      setWalletConnected(true);
+      setWalletInfo(w);
+      setField("walletAddress", w.address);
     } catch (err) {
-      setError(err.message);
+      setServerError(err.message || "Could not connect MetaMask.");
+    } finally {
+      setConnecting(false);
     }
   };
 
-  // Step Validation
-  const validateCurrentStep = () => {
-    setError("");
-    if (currentStep === 1) {
-      if (!formData.role) {
-        setError("Please select an account type.");
-        return false;
-      }
-      if (formData.role === "registrar" && !formData.officerId) {
-        setError("Government Officer ID is required for official registrar accounts.");
-        return false;
-      }
-    } else if (currentStep === 2) {
-      if (!formData.fullName || !formData.email || !formData.phone) {
-        setError("Full Name, Email, and Phone number are required.");
-        return false;
-      }
-    } else if (currentStep === 3) {
-      if (!formData.aadhaarNumber) {
-        setError("Aadhaar / National ID number is required for verification.");
-        return false;
-      }
-    } else if (currentStep === 4) {
-      if (!formData.state || !formData.district || !formData.pinCode) {
-        setError("State, District, and PIN Code are required.");
-        return false;
-      }
-    } else if (currentStep === 5) {
-      if (!formData.walletAddress) {
-        setError("Please connect your MetaMask wallet to bind with your account.");
-        return false;
-      }
+  const validateStep = (n) => {
+    const errs = {};
+    if (n === 1 && formData.role === "registrar" && !formData.officerId.trim()) {
+      errs.officerId = "Enter your government officer employee ID.";
     }
-    return true;
+    if (n === 2) {
+      if (!formData.fullName.trim()) errs.fullName = "Enter your full legal name.";
+      if (!formData.email.trim()) errs.email = "Enter an email address.";
+      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) errs.email = "Enter a valid email address.";
+      if (!formData.phone.trim()) errs.phone = "Enter your mobile phone number.";
+    }
+    if (n === 3) {
+      if (!formData.aadhaarNumber.trim()) errs.aadhaarNumber = "Enter your 12-digit Aadhaar or national ID.";
+      else if (!/^\d{12}$/.test(formData.aadhaarNumber.trim())) errs.aadhaarNumber = "ID number must be exactly 12 digits.";
+    }
+    if (n === 4) {
+      if (!formData.state.trim()) errs.state = "Enter your state or province.";
+      if (!formData.district.trim()) errs.district = "Enter your district.";
+      if (!formData.pinCode.trim()) errs.pinCode = "Enter your postal PIN code.";
+      else if (!/^\d{4,10}$/.test(formData.pinCode.trim())) errs.pinCode = "Enter a valid numeric postal code.";
+    }
+    if (n === 5 && !formData.walletAddress.trim()) {
+      errs.walletAddress = "Connect your MetaMask wallet before continuing.";
+    }
+    if (n === 6) {
+      if (!formData.password || formData.password.length < 6) errs.password = "Password must be at least 6 characters.";
+      if (formData.password !== formData.confirmPassword) errs.confirmPassword = "Passwords do not match.";
+      if (!formData.acceptedTerms) errs.acceptedTerms = "Confirm the declaration to create your account.";
+    }
+    setFieldErrors(errs);
+    return Object.keys(errs).length === 0;
   };
 
-  const handleNext = () => {
-    if (validateCurrentStep()) {
-      setCurrentStep((prev) => Math.min(prev + 1, 6));
+  const next = () => {
+    if (validateStep(step)) {
+      setStep((s) => Math.min(6, s + 1));
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
-  const handleBack = () => {
-    setError("");
-    setCurrentStep((prev) => Math.max(prev - 1, 1));
+  const back = () => {
+    setFieldErrors({});
+    setServerError("");
+    setStep((s) => Math.max(1, s - 1));
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Submit Final Registration
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.password || formData.password.length < 6) {
-      setError("Password must be at least 6 characters.");
-      return;
-    }
-    if (formData.password !== formData.confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-    if (!formData.acceptedTerms) {
-      setError("You must declare that all records are legally authentic.");
-      return;
-    }
-
+    if (!validateStep(6)) return;
     setSubmitting(true);
-    setError("");
-
+    setServerError("");
     try {
-      // Build properly nested payload (address must be an object for the backend User model)
       const payload = {
-        fullName: formData.fullName,
-        email: formData.email,
-        phone: formData.phone,
+        fullName: formData.fullName.trim(),
+        email: formData.email.trim(),
+        phone: formData.phone.trim(),
         role: formData.role,
-        fatherOrSpouseName: formData.fatherOrSpouseName,
+        fatherOrSpouseName: formData.fatherOrSpouseName.trim(),
         dob: formData.dob,
         gender: formData.gender,
-        aadhaarNumber: formData.aadhaarNumber,
-        panNumber: formData.panNumber,
+        aadhaarNumber: formData.aadhaarNumber.trim(),
+        panNumber: formData.panNumber.trim().toUpperCase(),
         address: {
-          state: formData.state,
-          district: formData.district,
-          tehsil: formData.tehsil,
-          cityVillage: formData.cityVillage,
-          pinCode: formData.pinCode,
+          state: formData.state.trim(),
+          district: formData.district.trim(),
+          tehsil: formData.tehsil.trim(),
+          cityVillage: formData.cityVillage.trim(),
+          pinCode: formData.pinCode.trim(),
         },
-        walletAddress: formData.walletAddress,
+        walletAddress: formData.walletAddress.trim(),
         password: formData.password,
-        officerId: formData.officerId,
-        departmentCode: formData.departmentCode,
+        officerId: formData.officerId.trim(),
+        departmentCode: formData.departmentCode.trim(),
         kycDocCID: formData.kycDocCID,
       };
-
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Registration failed");
-      }
-
-      alert("🎉 Account created successfully! Logging you in...");
-      onRegisterSuccess(data.user);
+      if (!res.ok || !data.success) throw new Error(data.error || "Registration failed.");
+      onRegisterSuccess(data.user, walletInfo);
     } catch (err) {
-      setError(err.message);
+      setServerError(err.message || "Unable to complete registration.");
     } finally {
       setSubmitting(false);
     }
   };
 
+  const errItems = Object.entries(fieldErrors)
+    .filter(([, v]) => v)
+    .map(([k, message]) => ({ id: `reg-${k}`, message }));
+
   return (
-    <div style={{ maxWidth: "680px", margin: "2.5rem auto", padding: "0 1.5rem" }}>
-      {/* Title & Subtitle (matching PDF page 5) */}
-      <div style={{ textAlign: "center", marginBottom: "2.5rem" }}>
-        <h1 style={{ fontSize: "2.2rem", fontWeight: 800, color: "#0f172a", marginBottom: "0.4rem" }}>
-          Create Your Account
-        </h1>
-        <p style={{ color: "#64748b", fontSize: "0.95rem" }}>
-          Register your identity on the LandBlock blockchain
-        </p>
-      </div>
+    <div className="split-auth">
+      {/* Left Vertical Progress Rail */}
+      <aside className="auth-aside" aria-label="Registration steps">
+        <div>
+          <h2 style={{ fontSize: "1.6rem", fontWeight: 600, color: "#ffffff", marginBottom: "0.45rem" }}>
+            Create account
+          </h2>
+          <p style={{ color: "#bfd4cd", fontSize: "0.875rem", marginBottom: "2.25rem" }}>
+            Complete all six steps to link your identity record and wallet.
+          </p>
 
-      {/* 6-Step Stepper (matching PDF page 5) */}
-      <div className="stepper-container">
-        {steps.map((s) => (
-          <div 
-            key={s.num} 
-            className="stepper-step"
-            onClick={() => {
-              if (s.num < currentStep) setCurrentStep(s.num);
-            }}
-          >
-            <div className={`step-circle ${currentStep === s.num ? "active" : currentStep > s.num ? "completed" : ""}`}>
-              {s.num}
+          <ol style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+            {STEPS.map((s) => {
+              const active = step === s.num;
+              const done = step > s.num;
+              return (
+                <li key={s.num}>
+                  <button
+                    type="button"
+                    disabled={s.num > step}
+                    onClick={() => s.num < step && setStep(s.num)}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "0.8rem",
+                      padding: "0.65rem 0.7rem",
+                      borderRadius: "var(--r-sm)",
+                      border: "none",
+                      background: active ? "rgba(255,255,255,0.1)" : "transparent",
+                      color: active ? "#ffffff" : done ? "#c8e0d8" : "#8aa89f",
+                      textAlign: "left",
+                      cursor: s.num < step ? "pointer" : "default",
+                      opacity: 1,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: "50%",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        flexShrink: 0,
+                        border: done ? "1.5px solid #8fd3c2" : active ? "1.5px solid #ffffff" : "1px solid rgba(255,255,255,0.3)",
+                        background: done ? "#8fd3c2" : "transparent",
+                        color: done ? "#0d2b24" : active ? "#ffffff" : "#8aa89f",
+                      }}
+                    >
+                      {done ? <Check size={13} /> : s.num}
+                    </span>
+                    <div>
+                      <div style={{ fontSize: "0.88rem", fontWeight: active ? 600 : 500 }}>{s.title}</div>
+                      <div style={{ fontSize: "0.75rem", opacity: 0.75 }}>{s.desc}</div>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+
+        <div style={{ fontSize: "0.8rem", color: "#9eb8b0" }}>
+          Progress: Step {step} of 6
+        </div>
+      </aside>
+
+      {/* Right Form Surface */}
+      <div className="auth-main">
+        <form onSubmit={handleSubmit} noValidate style={{ width: "100%", maxWidth: 540 }}>
+          {/* Mobile step progress bar */}
+          <div style={{ marginBottom: "1.5rem" }}>
+            <div style={{ fontSize: "0.8rem", color: "var(--spruce)", fontWeight: 600, marginBottom: 4 }}>
+              Step {step} of 6
             </div>
-            <span className={`step-label ${currentStep === s.num ? "active" : ""}`}>
-              {s.label}
-            </span>
+            <h1 style={{ fontSize: "1.55rem", fontWeight: 700, marginBottom: "0.3rem" }}>
+              {STEPS[step - 1].title}
+            </h1>
+            <p style={{ fontSize: "0.88rem", color: "var(--ink-muted)" }}>{STEPS[step - 1].desc}</p>
+            <div style={{ height: 3, background: "var(--rule)", marginTop: "0.95rem", borderRadius: 2, overflow: "hidden" }}>
+              <div style={{ width: `${((step - 1) / 5) * 100}%`, height: "100%", background: "var(--spruce)", transition: "width 220ms ease" }} />
+            </div>
           </div>
-        ))}
-      </div>
 
-      {/* Card Form */}
-      <div className="light-card" style={{ padding: "2.5rem 2rem", borderRadius: "16px" }}>
-        {error && (
-          <div style={{
-            backgroundColor: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#b91c1c",
-            borderRadius: "8px",
-            padding: "0.75rem 1rem",
-            fontSize: "0.85rem",
-            marginBottom: "1.5rem"
-          }}>
-            {error}
-          </div>
-        )}
+          <ErrorSummary errors={errItems} />
 
-        {/* STEP 1: Account Type */}
-        {currentStep === 1 && (
-          <div>
-            <h2 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.25rem" }}>
-              Account Type
-            </h2>
-            <p style={{ color: "#64748b", fontSize: "0.85rem", marginBottom: "1.75rem" }}>
-              Select your role to get started.
-            </p>
+          {serverError && (
+            <Notice tone="err" style={{ marginBottom: "1rem" }}>
+              <span>{serverError}</span>
+            </Notice>
+          )}
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              {/* Option 1: Citizen */}
-              <label style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "1.25rem 1.5rem",
-                borderRadius: "12px",
-                border: formData.role === "citizen" ? "2px solid #0f172a" : "1px solid #e2e8f0",
-                backgroundColor: formData.role === "citizen" ? "#f8fafc" : "#ffffff",
-                cursor: "pointer",
-                transition: "all 0.2s ease"
-              }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-                  <div style={{
-                    width: "42px",
-                    height: "42px",
-                    borderRadius: "10px",
-                    backgroundColor: "#f1f5f9",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#0f172a"
-                  }}>
-                    <User size={22} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>
-                      Citizen
+          {/* Step 1 */}
+          {step === 1 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.7rem" }}>
+              {[
+                { val: "citizen", title: "Citizen / Land owner", desc: "Register plots, buy and sell verified land, inspect title folios, and file disputes." },
+                { val: "registrar", title: "Government registrar", desc: "Review applications, mint ERC-721 title NFTs, reject filings, and resolve disputes." },
+                { val: "surveyor", title: "Surveyor / Inspector", desc: "View pending parcel inspection queues. Cannot approve or reject titles." },
+              ].map((opt) => {
+                const selected = formData.role === opt.val;
+                return (
+                  <label
+                    key={opt.val}
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "0.85rem",
+                      padding: "1rem 1.1rem",
+                      border: selected ? "1.5px solid var(--spruce)" : "1px solid var(--rule)",
+                      background: selected ? "var(--spruce-soft)" : "var(--surface)",
+                      borderRadius: "var(--r-sm)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="role"
+                      value={opt.val}
+                      checked={selected}
+                      onChange={() => setField("role", opt.val)}
+                      style={{ accentColor: "var(--spruce)", marginTop: 4 }}
+                    />
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: "0.94rem" }}>{opt.title}</div>
+                      <div style={{ fontSize: "0.82rem", color: "var(--ink-muted)", marginTop: 2 }}>{opt.desc}</div>
                     </div>
-                    <div style={{ color: "#64748b", fontSize: "0.85rem" }}>
-                      Land Buyer / Land Seller
-                    </div>
-                  </div>
-                </div>
-                <input
-                  type="radio"
-                  name="role"
-                  value="citizen"
-                  checked={formData.role === "citizen"}
-                  onChange={() => updateField("role", "citizen")}
-                  style={{ accentColor: "#0f172a", width: "18px", height: "18px" }}
-                />
-              </label>
-
-              {/* Option 2: Government Registrar */}
-              <label style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "1.25rem 1.5rem",
-                borderRadius: "12px",
-                border: formData.role === "registrar" ? "2px solid #0f172a" : "1px solid #e2e8f0",
-                backgroundColor: formData.role === "registrar" ? "#f8fafc" : "#ffffff",
-                cursor: "pointer",
-                transition: "all 0.2s ease"
-              }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-                  <div style={{
-                    width: "42px",
-                    height: "42px",
-                    borderRadius: "10px",
-                    backgroundColor: "#f1f5f9",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#0f172a"
-                  }}>
-                    <Shield size={22} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>
-                      Government Registrar
-                    </div>
-                    <div style={{ color: "#64748b", fontSize: "0.85rem" }}>
-                      Revenue Officer / Registrar
-                    </div>
-                  </div>
-                </div>
-                <input
-                  type="radio"
-                  name="role"
-                  value="registrar"
-                  checked={formData.role === "registrar"}
-                  onChange={() => updateField("role", "registrar")}
-                  style={{ accentColor: "#0f172a", width: "18px", height: "18px" }}
-                />
-              </label>
-
-              {/* Option 3: Land Surveyor */}
-              <label style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "1.25rem 1.5rem",
-                borderRadius: "12px",
-                border: formData.role === "surveyor" ? "2px solid #0f172a" : "1px solid #e2e8f0",
-                backgroundColor: formData.role === "surveyor" ? "#f8fafc" : "#ffffff",
-                cursor: "pointer",
-                transition: "all 0.2s ease"
-              }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-                  <div style={{
-                    width: "42px",
-                    height: "42px",
-                    borderRadius: "10px",
-                    backgroundColor: "#f1f5f9",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#0f172a"
-                  }}>
-                    <Building2 size={22} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>
-                      Land Surveyor
-                    </div>
-                    <div style={{ color: "#64748b", fontSize: "0.85rem" }}>
-                      Field Inspector / Verification
-                    </div>
-                  </div>
-                </div>
-                <input
-                  type="radio"
-                  name="role"
-                  value="surveyor"
-                  checked={formData.role === "surveyor"}
-                  onChange={() => updateField("role", "surveyor")}
-                  style={{ accentColor: "#0f172a", width: "18px", height: "18px" }}
-                />
-              </label>
-
-              {/* Conditional Govt ID */}
-              {formData.role === "registrar" && (
-                <div style={{ marginTop: "0.75rem", padding: "1rem", backgroundColor: "#f8fafc", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
-                  <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.4rem" }}>
-                    Government Officer Employee ID *
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. TNCA-REG-2024-09"
-                    value={formData.officerId}
-                    onChange={(e) => updateField("officerId", e.target.value)}
-                    className="input-field"
-                  />
+                );
+              })}
+
+              {formData.role === "registrar" && (
+                <div style={{ padding: "1rem 0 0", marginTop: "0.5rem", borderTop: "1px solid var(--rule-subtle)", display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+                  <div className="field">
+                    <label htmlFor="reg-officerId" className="field-label">Government officer employee ID <span className="field-req">*</span></label>
+                    <input
+                      id="reg-officerId"
+                      type="text"
+                      className={`control ${fieldErrors.officerId ? "invalid" : ""}`}
+                      placeholder="e.g. REV-REG-2026-04"
+                      value={formData.officerId}
+                      onChange={(e) => setField("officerId", e.target.value)}
+                    />
+                    {fieldErrors.officerId && <span className="field-err">{fieldErrors.officerId}</span>}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="reg-dept" className="field-label">Department code (optional)</label>
+                    <input
+                      id="reg-dept"
+                      type="text"
+                      className="control"
+                      value={formData.departmentCode}
+                      onChange={(e) => setField("departmentCode", e.target.value)}
+                    />
+                  </div>
+                  <p className="field-hint">
+                    On-chain verification actions still require your connected MetaMask wallet to hold REGISTRAR_ROLE on LandAccessControl.
+                  </p>
                 </div>
               )}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* STEP 2: Personal Details */}
-        {currentStep === 2 && (
-          <div>
-            <h2 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.25rem" }}>
-              Personal Details
-            </h2>
-            <p style={{ color: "#64748b", fontSize: "0.85rem", marginBottom: "1.75rem" }}>
-              Enter your legal personal records as per Government ID.
-            </p>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "1.2rem" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                  Full Legal Name *
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. John Doe"
-                  value={formData.fullName}
-                  onChange={(e) => updateField("fullName", e.target.value)}
-                  className="input-field"
-                />
+          {/* Step 2 */}
+          {step === 2 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+              <div className="field">
+                <label htmlFor="reg-fullName" className="field-label">Full legal name <span className="field-req">*</span></label>
+                <input id="reg-fullName" type="text" className={`control ${fieldErrors.fullName ? "invalid" : ""}`} value={formData.fullName} onChange={(e) => setField("fullName", e.target.value)} />
+                {fieldErrors.fullName && <span className="field-err">{fieldErrors.fullName}</span>}
               </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                  Father's / Spouse's Name
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Robert Doe"
-                  value={formData.fatherOrSpouseName}
-                  onChange={(e) => updateField("fatherOrSpouseName", e.target.value)}
-                  className="input-field"
-                />
+              <div className="field">
+                <label htmlFor="reg-father" className="field-label">Father&apos;s or spouse&apos;s name</label>
+                <input id="reg-father" type="text" className="control" value={formData.fatherOrSpouseName} onChange={(e) => setField("fatherOrSpouseName", e.target.value)} />
               </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                    Date of Birth
-                  </label>
-                  <input
-                    type="date"
-                    value={formData.dob}
-                    onChange={(e) => updateField("dob", e.target.value)}
-                    className="input-field"
-                  />
+              <div className="form-row-2">
+                <div className="field">
+                  <label htmlFor="reg-dob" className="field-label">Date of birth</label>
+                  <input id="reg-dob" type="date" className="control" value={formData.dob} onChange={(e) => setField("dob", e.target.value)} />
                 </div>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                    Gender
-                  </label>
-                  <select
-                    value={formData.gender}
-                    onChange={(e) => updateField("gender", e.target.value)}
-                    className="input-field"
-                  >
+                <div className="field">
+                  <label htmlFor="reg-gender" className="field-label">Gender</label>
+                  <select id="reg-gender" className="select" value={formData.gender} onChange={(e) => setField("gender", e.target.value)}>
                     <option value="male">Male</option>
                     <option value="female">Female</option>
                     <option value="other">Other</option>
                   </select>
                 </div>
               </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                  Email Address *
-                </label>
-                <input
-                  type="email"
-                  placeholder="john.doe@example.com"
-                  value={formData.email}
-                  onChange={(e) => updateField("email", e.target.value)}
-                  className="input-field"
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                  Mobile Phone Number *
-                </label>
-                <input
-                  type="tel"
-                  placeholder="+91 98765 43210"
-                  value={formData.phone}
-                  onChange={(e) => updateField("phone", e.target.value)}
-                  className="input-field"
-                />
+              <div className="form-row-2">
+                <div className="field">
+                  <label htmlFor="reg-email" className="field-label">Email address <span className="field-req">*</span></label>
+                  <input id="reg-email" type="email" className={`control ${fieldErrors.email ? "invalid" : ""}`} value={formData.email} onChange={(e) => setField("email", e.target.value)} />
+                  {fieldErrors.email && <span className="field-err">{fieldErrors.email}</span>}
+                </div>
+                <div className="field">
+                  <label htmlFor="reg-phone" className="field-label">Mobile phone number <span className="field-req">*</span></label>
+                  <input id="reg-phone" type="tel" className={`control ${fieldErrors.phone ? "invalid" : ""}`} value={formData.phone} onChange={(e) => setField("phone", e.target.value)} />
+                  {fieldErrors.phone && <span className="field-err">{fieldErrors.phone}</span>}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* STEP 3: Identity & KYC */}
-        {currentStep === 3 && (
-          <div>
-            <h2 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.25rem" }}>
-              Identity & KYC Verification
-            </h2>
-            <p style={{ color: "#64748b", fontSize: "0.85rem", marginBottom: "1.75rem" }}>
-              Secure identity binding for fraud prevention and legal ownership.
-            </p>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "1.2rem" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                  Aadhaar / National ID Number (12 Digits) *
-                </label>
-                <input
-                  type="text"
-                  maxLength={12}
-                  placeholder="XXXX XXXX XXXX"
-                  value={formData.aadhaarNumber}
-                  onChange={(e) => updateField("aadhaarNumber", e.target.value)}
-                  className="input-field"
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                  PAN / Tax Identification Number
-                </label>
-                <input
-                  type="text"
-                  placeholder="ABCDE1234F"
-                  value={formData.panNumber}
-                  onChange={(e) => updateField("panNumber", e.target.value)}
-                  className="input-field"
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.4rem" }}>
-                  Upload Identity Proof (Aadhaar / Passport / Voter ID)
-                </label>
-                <div style={{
-                  border: "2px dashed #cbd5e1",
-                  borderRadius: "12px",
-                  padding: "1.75rem 1rem",
-                  textAlign: "center",
-                  backgroundColor: "#f8fafc",
-                  cursor: "pointer"
-                }}>
+          {/* Step 3 */}
+          {step === 3 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+              <div className="form-row-2">
+                <div className="field">
+                  <label htmlFor="reg-aadhaarNumber" className="field-label">Aadhaar / national ID (12 digits) <span className="field-req">*</span></label>
                   <input
-                    type="file"
-                    id="kycUpload"
-                    accept=".pdf,image/*"
-                    onChange={handleKycUpload}
-                    style={{ display: "none" }}
+                    id="reg-aadhaarNumber"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={12}
+                    className={`control tabular ${fieldErrors.aadhaarNumber ? "invalid" : ""}`}
+                    value={formData.aadhaarNumber}
+                    onChange={(e) => setField("aadhaarNumber", e.target.value.replace(/\D/g, ""))}
                   />
-                  <label htmlFor="kycUpload" style={{ cursor: "pointer", display: "block" }}>
-                    <UploadCloud size={32} color="#64748b" style={{ margin: "0 auto 0.5rem" }} />
-                    <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "#0f172a" }}>
-                      {uploadingKyc ? "Uploading to IPFS..." : formData.kycDocCID ? "Document Uploaded ✓" : "Click to upload identity document"}
+                  {fieldErrors.aadhaarNumber && <span className="field-err">{fieldErrors.aadhaarNumber}</span>}
+                </div>
+                <div className="field">
+                  <label htmlFor="reg-pan" className="field-label">PAN / tax ID (optional)</label>
+                  <input
+                    id="reg-pan"
+                    type="text"
+                    maxLength={10}
+                    className="control"
+                    value={formData.panNumber}
+                    onChange={(e) => setField("panNumber", e.target.value.toUpperCase())}
+                  />
+                </div>
+              </div>
+
+              <div className="field">
+                <label className="field-label">Identity proof upload (PDF, JPG, or PNG, max 15 MB)</label>
+                <label htmlFor="reg-kyc-file" className={`dropzone ${formData.kycDocCID ? "done" : ""}`}>
+                  <input id="reg-kyc-file" type="file" accept=".pdf,image/*" onChange={handleKycUpload} className="sr-only" />
+                  {uploading ? (
+                    <>
+                      <Loader2 size={22} className="spin" color="#0b5d4b" />
+                      <strong style={{ fontSize: "0.9rem" }}>Uploading to IPFS ({uploadPct}%)</strong>
+                    </>
+                  ) : formData.kycDocCID ? (
+                    <>
+                      <Check size={22} color="#0b5d4b" />
+                      <strong style={{ color: "var(--ok-fg)" }}>Document uploaded</strong>
+                      <span className="hash" style={{ fontSize: "0.75rem" }}>{formData.kycDocCID}</span>
+                      <span className="field-hint">Select again to replace</span>
+                    </>
+                  ) : (
+                    <>
+                      <UploadCloud size={22} color="#5b6572" />
+                      <strong style={{ fontSize: "0.9rem" }}>Choose identity document</strong>
+                      <span className="field-hint">Stored via Pinata IPFS with local fallback emulator</span>
+                    </>
+                  )}
+                </label>
+
+                {kycFile && formData.kycDocCID && (
+                  <div style={{ marginTop: "0.65rem", display: "flex", alignItems: "center", gap: "0.85rem", padding: "0.7rem", border: "1px solid var(--rule)", borderRadius: "var(--r-sm)", flexWrap: "wrap" }}>
+                    {kycFile.previewUrl ? (
+                      <img src={kycFile.previewUrl} alt="Identity document preview" style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 4, border: "1px solid var(--rule)" }} />
+                    ) : (
+                      <FileText size={24} color="#0b5d4b" />
+                    )}
+                    <div style={{ flex: 1, minWidth: 140 }}>
+                      <div style={{ fontWeight: 500, fontSize: "0.86rem" }}>{kycFile.name}</div>
+                      <div className="field-hint">{(kycFile.size / 1024).toFixed(1)} KB</div>
                     </div>
-                    <div style={{ fontSize: "0.78rem", color: "#64748b", marginTop: "0.25rem" }}>
-                      {formData.kycDocCID ? `IPFS CID: ${formData.kycDocCID.substring(0, 16)}...` : "PDF, JPG, or PNG up to 15MB"}
+                    <a href={getIPFSGatewayUrl(formData.kycDocCID)} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+                      Open <ExternalLink size={12} />
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Step 4 */}
+          {step === 4 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+              <div className="form-row-2">
+                <div className="field">
+                  <label htmlFor="reg-state" className="field-label">State or province <span className="field-req">*</span></label>
+                  <input id="reg-state" type="text" className={`control ${fieldErrors.state ? "invalid" : ""}`} value={formData.state} onChange={(e) => setField("state", e.target.value)} />
+                  {fieldErrors.state && <span className="field-err">{fieldErrors.state}</span>}
+                </div>
+                <div className="field">
+                  <label htmlFor="reg-district" className="field-label">District <span className="field-req">*</span></label>
+                  <input id="reg-district" type="text" className={`control ${fieldErrors.district ? "invalid" : ""}`} value={formData.district} onChange={(e) => setField("district", e.target.value)} />
+                  {fieldErrors.district && <span className="field-err">{fieldErrors.district}</span>}
+                </div>
+              </div>
+              <div className="form-row-2">
+                <div className="field">
+                  <label htmlFor="reg-tehsil" className="field-label">Tehsil / Taluka</label>
+                  <input id="reg-tehsil" type="text" className="control" value={formData.tehsil} onChange={(e) => setField("tehsil", e.target.value)} />
+                </div>
+                <div className="field">
+                  <label htmlFor="reg-pinCode" className="field-label">Postal PIN code <span className="field-req">*</span></label>
+                  <input id="reg-pinCode" type="text" inputMode="numeric" className={`control tabular ${fieldErrors.pinCode ? "invalid" : ""}`} value={formData.pinCode} onChange={(e) => setField("pinCode", e.target.value)} />
+                  {fieldErrors.pinCode && <span className="field-err">{fieldErrors.pinCode}</span>}
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="reg-city" className="field-label">City, village, or street details</label>
+                <input id="reg-city" type="text" className="control" value={formData.cityVillage} onChange={(e) => setField("cityVillage", e.target.value)} />
+              </div>
+            </div>
+          )}
+
+          {/* Step 5 */}
+          {step === 5 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+              <div style={{ padding: "1.75rem 1.25rem", border: `1px solid ${formData.walletAddress ? "var(--ok-border)" : "var(--rule)"}`, background: formData.walletAddress ? "var(--ok-bg)" : "var(--surface-subtle)", borderRadius: "var(--r-md)" }}>
+                {formData.walletAddress ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+                    <span className="status-tag ok" style={{ width: "fit-content" }}><span className="dot ok" /> Wallet connected</span>
+                    <div className="hash" style={{ fontSize: "0.86rem", wordBreak: "break-all" }}>{formData.walletAddress}</div>
+                    {walletInfo && (
+                      <div className="field-hint tabular">
+                        Chain {walletInfo.chainId}, balance {walletInfo.balanceEth} ETH
+                      </div>
+                    )}
+                    <div style={{ marginTop: "0.4rem" }}>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={handleConnect} disabled={connecting}>
+                        {connecting ? "Switching..." : "Switch wallet"}
+                      </button>
                     </div>
-                  </label>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 4: Residential Address */}
-        {currentStep === 4 && (
-          <div>
-            <h2 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.25rem" }}>
-              Permanent Residential Address
-            </h2>
-            <p style={{ color: "#64748b", fontSize: "0.85rem", marginBottom: "1.75rem" }}>
-              Jurisdictional registration details.
-            </p>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "1.2rem" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                    State / Province *
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Haryana"
-                    value={formData.state}
-                    onChange={(e) => updateField("state", e.target.value)}
-                    className="input-field"
-                  />
-                </div>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                    District *
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Gurugram"
-                    value={formData.district}
-                    onChange={(e) => updateField("district", e.target.value)}
-                    className="input-field"
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                    Tehsil / Taluka
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Wazirabad"
-                    value={formData.tehsil}
-                    onChange={(e) => updateField("tehsil", e.target.value)}
-                    className="input-field"
-                  />
-                </div>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                    Postal PIN Code *
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 122001"
-                    value={formData.pinCode}
-                    onChange={(e) => updateField("pinCode", e.target.value)}
-                    className="input-field"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                  Street / Village / House Details
-                </label>
-                <input
-                  type="text"
-                  placeholder="Plot No., Colony, Landmark"
-                  value={formData.cityVillage}
-                  onChange={(e) => updateField("cityVillage", e.target.value)}
-                  className="input-field"
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 5: Wallet Binding */}
-        {currentStep === 5 && (
-          <div>
-            <h2 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.25rem" }}>
-              Web3 Wallet Binding
-            </h2>
-            <p style={{ color: "#64748b", fontSize: "0.85rem", marginBottom: "1.75rem" }}>
-              Connect your Ethereum wallet to receive Title NFTs and execute property transactions.
-            </p>
-
-            <div style={{ textAlign: "center", padding: "2rem 1rem", backgroundColor: "#f8fafc", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-              <div style={{ fontSize: "2.5rem", marginBottom: "1rem" }}>🦊</div>
-
-              {formData.walletAddress ? (
-                <div>
-                  <div style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", color: "#059669", fontWeight: 700, marginBottom: "0.5rem" }}>
-                    <CheckCircle2 size={18} />
-                    <span>Wallet Connected & Bound</span>
                   </div>
-                  <div style={{ fontFamily: "monospace", fontSize: "0.95rem", color: "#0f172a", fontWeight: 600 }}>
-                    {formData.walletAddress}
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", alignItems: "flex-start" }}>
+                    <p style={{ fontSize: "0.9rem", color: "var(--ink-secondary)" }}>
+                      Connect the Ethereum wallet that will hold title tokens and sign land registry transactions.
+                    </p>
+                    <button type="button" id="reg-walletAddress" className="btn btn-primary" onClick={handleConnect} disabled={connecting}>
+                      {connecting ? <Loader2 size={15} className="spin" /> : <Wallet size={15} />}
+                      <span>{connecting ? "Waiting for MetaMask..." : "Connect MetaMask"}</span>
+                    </button>
                   </div>
-                  <button
-                    onClick={handleConnectWallet}
-                    style={{ marginTop: "1rem", background: "none", border: "none", color: "#64748b", fontSize: "0.82rem", cursor: "pointer", textDecoration: "underline" }}
-                  >
-                    Change Wallet
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <h3 style={{ fontSize: "1.1rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.5rem" }}>
-                    No Wallet Connected Yet
-                  </h3>
-                  <p style={{ color: "#64748b", fontSize: "0.88rem", maxWidth: "380px", margin: "0 auto 1.5rem" }}>
-                    Click below to open MetaMask and bind your address to your verified identity.
-                  </p>
-                  <button
-                    onClick={handleConnectWallet}
-                    className="btn-dark"
-                    style={{ padding: "0.75rem 1.75rem", borderRadius: "8px" }}
-                  >
-                    Connect MetaMask Wallet
-                  </button>
-                </div>
-              )}
+                )}
+              </div>
+              {fieldErrors.walletAddress && <span className="field-err">{fieldErrors.walletAddress}</span>}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* STEP 6: Finalize */}
-        {currentStep === 6 && (
-          <div>
-            <h2 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.25rem" }}>
-              Finalize Your Account
-            </h2>
-            <p style={{ color: "#64748b", fontSize: "0.85rem", marginBottom: "1.75rem" }}>
-              Set your password and confirm your legal declaration.
-            </p>
-
+          {/* Step 6 */}
+          {step === 6 && (
             <div style={{ display: "flex", flexDirection: "column", gap: "1.2rem" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                  Account Password *
-                </label>
-                <input
-                  type="password"
-                  placeholder="At least 6 characters"
-                  value={formData.password}
-                  onChange={(e) => updateField("password", e.target.value)}
-                  className="input-field"
-                />
+              <dl className="dl-rows" style={{ borderTop: "1px solid var(--rule)", borderBottom: "1px solid var(--rule)" }}>
+                <div className="dl-row"><dt>Role</dt><dd style={{ textTransform: "capitalize" }}>{formData.role}</dd></div>
+                <div className="dl-row"><dt>Full name</dt><dd>{formData.fullName}</dd></div>
+                <div className="dl-row"><dt>Contact</dt><dd>{formData.email}, {formData.phone}</dd></div>
+                <div className="dl-row"><dt>Identity ID</dt><dd className="hash">{maskSensitiveId(formData.aadhaarNumber)}</dd></div>
+                <div className="dl-row"><dt>Address</dt><dd>{[formData.district, formData.state, formData.pinCode].filter(Boolean).join(", ")}</dd></div>
+                <div className="dl-row"><dt>Wallet</dt><dd className="hash">{formData.walletAddress}</dd></div>
+              </dl>
+
+              <div className="form-row-2">
+                <div className="field">
+                  <label htmlFor="reg-password" className="field-label">Password <span className="field-req">*</span></label>
+                  <div className="control-wrap">
+                    <input
+                      id="reg-password"
+                      type={showPassword ? "text" : "password"}
+                      className={`control ${fieldErrors.password ? "invalid" : ""}`}
+                      style={{ paddingRight: "2.5rem" }}
+                      value={formData.password}
+                      onChange={(e) => setField("password", e.target.value)}
+                    />
+                    <button type="button" className="c-right" onClick={() => setShowPassword((s) => !s)} aria-label={showPassword ? "Hide password" : "Show password"}>
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                  {fieldErrors.password && <span className="field-err">{fieldErrors.password}</span>}
+                </div>
+                <div className="field">
+                  <label htmlFor="reg-confirmPassword" className="field-label">Confirm password <span className="field-req">*</span></label>
+                  <input
+                    id="reg-confirmPassword"
+                    type={showPassword ? "text" : "password"}
+                    className={`control ${fieldErrors.confirmPassword ? "invalid" : ""}`}
+                    value={formData.confirmPassword}
+                    onChange={(e) => setField("confirmPassword", e.target.value)}
+                  />
+                  {fieldErrors.confirmPassword && <span className="field-err">{fieldErrors.confirmPassword}</span>}
+                </div>
               </div>
 
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                  Confirm Password *
-                </label>
+              <label style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem", fontSize: "0.85rem", color: "var(--ink-secondary)", cursor: "pointer" }}>
                 <input
-                  type="password"
-                  placeholder="Re-type password"
-                  value={formData.confirmPassword}
-                  onChange={(e) => updateField("confirmPassword", e.target.value)}
-                  className="input-field"
-                />
-              </div>
-
-              {/* Consent Checkbox */}
-              <div style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: "0.6rem",
-                marginTop: "0.5rem",
-                padding: "1rem",
-                backgroundColor: "#f8fafc",
-                borderRadius: "8px",
-                border: "1px solid #e2e8f0"
-              }}>
-                <input
+                  id="reg-acceptedTerms"
                   type="checkbox"
-                  id="acceptedTerms"
                   checked={formData.acceptedTerms}
-                  onChange={(e) => updateField("acceptedTerms", e.target.checked)}
-                  style={{ accentColor: "#0f172a", marginTop: "0.2rem", cursor: "pointer" }}
+                  onChange={(e) => setField("acceptedTerms", e.target.checked)}
+                  style={{ accentColor: "var(--spruce)", marginTop: 3 }}
                 />
-                <label htmlFor="acceptedTerms" style={{ fontSize: "0.82rem", color: "#475569", lineHeight: 1.5, cursor: "pointer" }}>
-                  I solemnly declare that all personal and identity credentials provided are legally authentic. I understand that fraudulent submissions are punishable under the National Land Governance & IT Act.
-                </label>
-              </div>
+                <span>I confirm the personal, identity, and wallet records entered above are accurate and belong to me.</span>
+              </label>
+              {fieldErrors.acceptedTerms && <span className="field-err">{fieldErrors.acceptedTerms}</span>}
             </div>
+          )}
+
+          {/* Action Bar */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginTop: "1.75rem", paddingTop: "1.25rem", borderTop: "1px solid var(--rule-subtle)" }}>
+            {step > 1 ? (
+              <button type="button" className="btn btn-secondary" onClick={back} disabled={submitting}>Back</button>
+            ) : (
+              <span />
+            )}
+            {step < 6 ? (
+              <button type="button" className="btn btn-primary" onClick={next} disabled={uploading}>
+                Continue
+              </button>
+            ) : (
+              <button type="submit" className="btn btn-primary btn-lg" disabled={submitting}>
+                {submitting && <Loader2 size={15} className="spin" />}
+                <span>{submitting ? "Creating account..." : "Create account"}</span>
+              </button>
+            )}
           </div>
-        )}
 
-        {/* Navigation Buttons (Back & Next Step) */}
-        <div style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginTop: "2.5rem",
-          paddingTop: "1.5rem",
-          borderTop: "1px solid #e2e8f0"
-        }}>
-          {currentStep > 1 ? (
-            <button
-              type="button"
-              onClick={handleBack}
-              className="btn-outline"
-              style={{ padding: "0.65rem 1.4rem", borderRadius: "8px" }}
-            >
-              <ArrowLeft size={16} />
-              <span>Back</span>
+          <div style={{ marginTop: "1.5rem", fontSize: "0.85rem", color: "var(--ink-muted)" }}>
+            Already registered?{" "}
+            <button type="button" onClick={() => onNavigate("login")} style={{ background: "none", border: "none", color: "var(--spruce)", fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 2 }}>
+              Sign in
             </button>
-          ) : (
-            <div></div>
-          )}
-
-          {currentStep < 6 ? (
-            <button
-              type="button"
-              onClick={handleNext}
-              className="btn-dark"
-              style={{ padding: "0.65rem 1.6rem", borderRadius: "8px" }}
-            >
-              <span>Next Step</span>
-              <ArrowRight size={16} />
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleSubmit}
-              className="btn-dark"
-              style={{ padding: "0.75rem 2rem", borderRadius: "8px" }}
-            >
-              {submitting ? "Registering on Blockchain..." : "Create Account & Register"}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Bottom Link (matching PDF page 5) */}
-      <div style={{ textAlign: "center", marginTop: "2rem", fontSize: "0.88rem", color: "#64748b" }}>
-        Already have an account?{" "}
-        <button
-          onClick={() => onNavigate("login")}
-          style={{
-            background: "none",
-            border: "none",
-            fontWeight: 700,
-            color: "#0f172a",
-            cursor: "pointer",
-            textDecoration: "underline"
-          }}
-        >
-          Log In here.
-        </button>
+          </div>
+        </form>
       </div>
     </div>
   );

@@ -96,15 +96,21 @@ Open **[http://localhost:3000](http://localhost:3000)** in your browser with Met
 
 ---
 
-## 👥 Dashboard Capabilities
+## 👥 Role-Based Portal Capabilities
 
-| Dashboard | Target User | Capabilities |
-|-----------|-------------|--------------|
-| **Marketplace** | 🧑 Buyer | Search lands by location/area, inspect IPFS deeds, buy instantly with ETH, celebrate with NFT certificate. |
-| **Seller Studio** | 🧑 Seller | Register land with deed upload, manage properties, list for sale, cancel listings, direct gift/transfer. |
-| **Registrar Portal** | 🏛️ Govt. Officer | Review pending applications, view IPFS deeds, approve & mint title NFT, reject invalid submissions. |
-| **My Digital Titles** | 📜 Citizen | View official ERC-721 tokenized land deed certificates with gold holographic styling and QR hashes. |
-| **Dispute Center** | ⚖️ Claimant / Legal | Raise objections against fraudulent titles, freeze contested parcels, registrar judicial hearings. |
+| Portal | Target User | Capabilities |
+|--------|-------------|--------------|
+| **Public & Marketplace** | 🌐 Guest / Buyer | Overview, search/filter/sort listed parcels, inspect deeds & provenance drawer, atomic ETH purchase with confirmation modal. |
+| **Citizen Workspace** | 🧑 Land Owner | Dashboard KPIs, 6-step KYC registration, register land with IPFS deed upload, list/delist/transfer properties, printable ERC-721 title folios with live contract verification, file disputes. |
+| **Registrar Console** | 🏛️ Govt. Officer | Two-column application review workbench, masked KYC lookup, ERC-721 metadata upload & `verifyLand` minting, reject with reason, investigate/dismiss/uphold disputes, CSV export reports. |
+| **Surveyor Console** | 🧭 Field Inspector | Read-only pending parcel queue, document inspection, draft IPFS site-photo uploads (no approval/dispute permissions; report persistence API not yet implemented). |
+
+---
+
+## ℹ️ Known Limitations & Integration Notes
+- Local read-only contract queries connect directly to `http://127.0.0.1:8545` when `deployed-addresses.json` targets chain `31337`; MetaMask must still be switched to Localhost `8545` (Chain ID `31337`) to sign transactions.
+- Surveyor assignment & inspection-report storage, password reset, profile editing, and registrar "request additional documents" messaging are not yet implemented in the backend/contracts and are marked clearly in the UI.
+- Backend auth demo stores plaintext passwords and looks up wallets by address without signature verification. Do not deploy directly to production without adding password hashing (e.g., bcrypt/argon2), signed wallet auth (SIWE), and JWT session enforcement.
 
 ---
 

@@ -1,236 +1,233 @@
-import React from "react";
-import { Award, ShieldCheck, QrCode, Building2, ExternalLink, Lock } from "lucide-react";
-import { shortenAddress, getIPFSGatewayUrl } from "../utils/web3";
+import React, { useState, useEffect } from "react";
+import { Award, Printer, FileText, ExternalLink, SearchCheck, CheckCircle2, AlertTriangle } from "lucide-react";
+import { StatusTag, EmptyBlock, Dialog, Spinner, Notice } from "../components/ui/Primitives";
+import PropertyDetailsModal from "../components/PropertyDetailsModal";
+import {
+  shortenAddress,
+  shortenHash,
+  getIPFSGatewayUrl,
+  formatDate,
+  cleanLocationText,
+  extractSurveyNumber,
+  verifyTitleOnChain,
+  fetchParcelTxLogs,
+} from "../utils/web3";
+import { formatCertificateId } from "../utils/constants";
 
 export default function TitlesPage({ parcels, wallet, currentUser, onNavigate }) {
   const userAddress = (wallet?.address || currentUser?.walletAddress || "").toLowerCase();
+  const [txMap, setTxMap] = useState({});
+  const [folioParcel, setFolioParcel] = useState(null);
+  const [detailsParcel, setDetailsParcel] = useState(null);
+  const [verifyState, setVerifyState] = useState({ open: false, loading: false, data: null, error: "" });
 
-  // Find verified or listed properties owned by current user (meaning an ERC-721 title deed has been minted)
-  const myVerifiedParcels = parcels.filter(
+  const myTitles = parcels.filter(
     (p) => userAddress && p.currentOwner.toLowerCase() === userAddress && (p.status === 1 || p.status === 3)
   );
 
-  if (!wallet && !currentUser) {
-    return (
-      <div style={{ maxWidth: "600px", margin: "4rem auto", textAlign: "center", padding: "4rem 2rem" }} className="light-card">
-        <div style={{
-          width: "56px",
-          height: "56px",
-          borderRadius: "16px",
-          backgroundColor: "#f1f5f9",
-          border: "1px solid #e2e8f0",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          margin: "0 auto 1.5rem",
-          color: "#0f172a"
-        }}>
-          <Lock size={28} />
-        </div>
-        <h2 style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0f172a", marginBottom: "0.75rem" }}>
-          Authentication Required
-        </h2>
-        <p style={{ color: "#64748b", fontSize: "0.95rem", lineHeight: 1.6, marginBottom: "2rem" }}>
-          Please log in to view your verified <strong>ERC-721 Digital Land Title Certificates</strong> and ownership deeds.
-        </p>
-        <button onClick={() => onNavigate && onNavigate("login")} className="btn-dark" style={{ padding: "0.75rem 2rem" }}>
-          Log In Now
-        </button>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (!myTitles.length) return;
+    let cancelled = false;
+    const provider = wallet?.provider || wallet?.signer;
+    Promise.allSettled(
+      myTitles.map(async (p) => {
+        const logs = await fetchParcelTxLogs(p.parcelId, provider);
+        const log = logs.find((l) => l.eventName === "LandVerified");
+        return { parcelId: p.parcelId, txHash: log?.txHash || "", blockNumber: log?.blockNumber ?? null };
+      })
+    ).then((res) => {
+      if (cancelled) return;
+      const next = {};
+      res.forEach((r) => {
+        if (r.status === "fulfilled") next[r.value.parcelId] = r.value;
+      });
+      setTxMap(next);
+    });
+    return () => { cancelled = true; };
+  }, [myTitles.map((t) => t.parcelId).join(","), wallet]);
+
+  const runVerify = async (parcel) => {
+    setVerifyState({ open: true, loading: true, data: null, error: "" });
+    try {
+      const data = await verifyTitleOnChain(parcel.parcelId, wallet?.provider || wallet?.signer);
+      setVerifyState({ open: true, loading: false, data, error: "" });
+    } catch (err) {
+      setVerifyState({ open: true, loading: false, data: null, error: err.message || "Contract check failed." });
+    }
+  };
 
   return (
-    <div style={{ maxWidth: "950px", margin: "0 auto", padding: "3rem 2rem" }}>
-      {/* Header (matching PDF page 8) */}
-      <div style={{ textAlign: "center", marginBottom: "3rem" }}>
-        <h1 style={{ fontSize: "2.4rem", fontWeight: 800, color: "#0f172a" }}>
-          Digital Land Title Certificates
-        </h1>
+    <div>
+      <div className="pg-head">
+        <div>
+          <h1 className="pg-title">Digital title folios</h1>
+          <p className="pg-desc">
+            Official ERC-721 ownership records synchronized with LandRegistry. Open a folio to print or verify live on-chain.
+          </p>
+        </div>
       </div>
 
-      {myVerifiedParcels.length === 0 ? (
-        <div className="light-card" style={{
-          textAlign: "center",
-          padding: "5rem 2rem",
-          maxWidth: "600px",
-          margin: "0 auto",
-          borderRadius: "16px"
-        }}>
-          <Award size={48} color="#94a3b8" style={{ margin: "0 auto 1.25rem" }} />
-          <h3 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.5rem" }}>
-            No Digital Titles Found
-          </h3>
-          <p style={{ color: "#64748b", fontSize: "0.92rem", lineHeight: 1.6, marginBottom: "2rem" }}>
-            You do not currently hold any verified land titles in your connected wallet. Register a land parcel or buy a listed property to receive an immutable ERC-721 Deed Certificate.
-          </p>
-          <div style={{ display: "flex", justifyContent: "center", gap: "1rem" }}>
-            <button onClick={() => onNavigate("marketplace")} className="btn-outline">
-              Browse Marketplace
-            </button>
-            <button onClick={() => onNavigate("seller")} className="btn-dark">
-              Register Land
-            </button>
-          </div>
+      {myTitles.length === 0 ? (
+        <div className="panel">
+          <EmptyBlock
+            icon={<Award size={24} />}
+            title="No verified titles in this wallet"
+            description="Titles appear after a registrar approves your land filing or after purchasing a verified parcel."
+            action={
+              <div style={{ display: "flex", gap: "0.55rem", flexWrap: "wrap", justifyContent: "center" }}>
+                <button type="button" className="btn btn-secondary" onClick={() => onNavigate("marketplace")}>Explore marketplace</button>
+                <button type="button" className="btn btn-primary" onClick={() => onNavigate("register-land")}>Register land</button>
+              </div>
+            }
+          />
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: "2.5rem" }}>
-          {myVerifiedParcels.map((parcel) => (
-            <div
-              key={parcel.parcelId}
-              style={{
-                backgroundColor: "#ffffff",
-                border: "1px solid #cbd5e1",
-                borderRadius: "16px",
-                padding: "3.5rem 3rem",
-                boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.05)",
-                position: "relative",
-                overflow: "hidden"
-              }}
-            >
-              {/* Background Watermark */}
-              <div style={{
-                position: "absolute",
-                right: "15%",
-                top: "50%",
-                transform: "translateY(-50%)",
-                opacity: 0.03,
-                pointerEvents: "none"
-              }}>
-                <Building2 size={280} />
-              </div>
-
-              {/* Title Header (matching PDF page 8) */}
-              <div style={{ textAlign: "center", marginBottom: "3rem" }}>
-                <h2 style={{
-                  fontSize: "1.3rem",
-                  fontWeight: 800,
-                  color: "#0f172a",
-                  letterSpacing: "0.06em",
-                  textTransform: "uppercase",
-                  marginBottom: "0.75rem"
-                }}>
-                  STATE REVENUE DEPARTMENT & CIVIC REGISTRY
-                </h2>
-                <div style={{
-                  display: "inline-block",
-                  backgroundColor: "#10b981",
-                  color: "#ffffff",
-                  fontSize: "0.75rem",
-                  fontWeight: 800,
-                  letterSpacing: "0.08em",
-                  textTransform: "uppercase",
-                  padding: "0.35rem 1rem",
-                  borderRadius: "9999px"
-                }}>
-                  OFFICIAL DIGITAL LAND TITLE DEED
-                </div>
-              </div>
-
-              {/* Certificate Details & QR (matching PDF page 8) */}
-              <div style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "2rem",
-                paddingTop: "1rem"
-              }}>
-                <div>
-                  <div style={{ marginBottom: "2rem" }}>
-                    <div style={{
-                      fontSize: "0.75rem",
-                      fontWeight: 800,
-                      color: "#64748b",
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                      marginBottom: "0.3rem"
-                    }}>
-                      PARCEL ID
-                    </div>
-                    <div style={{ fontSize: "1.25rem", fontWeight: 800, color: "#0f172a" }}>
-                      LB-NFT-{99200 + parcel.parcelId}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div style={{
-                      fontSize: "0.75rem",
-                      fontWeight: 800,
-                      color: "#64748b",
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                      marginBottom: "0.3rem"
-                    }}>
-                      LOCATION
-                    </div>
-                    <div style={{ fontSize: "1.1rem", fontWeight: 600, color: "#0f172a", maxWidth: "450px" }}>
-                      {parcel.propertyLocation}
-                    </div>
-                    <div style={{ fontSize: "0.85rem", color: "#64748b", marginTop: "0.25rem" }}>
-                      Area: {Number(parcel.areaSqFt).toLocaleString()} sq. ft.
-                    </div>
-                  </div>
-                </div>
-
-                {/* QR Code Block (matching PDF page 8) */}
-                <div style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  border: "1px solid #e2e8f0",
-                  padding: "1rem",
-                  borderRadius: "12px",
-                  backgroundColor: "#f8fafc"
-                }}>
-                  <div style={{
-                    width: "80px",
-                    height: "80px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#0f172a",
-                    marginBottom: "0.5rem"
-                  }}>
-                    <QrCode size={70} strokeWidth={1.5} />
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.3rem", color: "#10b981", fontSize: "0.72rem", fontWeight: 700 }}>
-                    <ShieldCheck size={14} />
-                    <span>ON-CHAIN VERIFIED</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bottom Deed Links */}
-              <div style={{
-                marginTop: "3rem",
-                paddingTop: "1.5rem",
-                borderTop: "1px solid #f1f5f9",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                fontSize: "0.82rem",
-                color: "#64748b"
-              }}>
-                <div>
-                  Owner: <span style={{ fontFamily: "monospace", color: "#0f172a", fontWeight: 600 }}>{shortenAddress(parcel.currentOwner)}</span>
-                </div>
-                {parcel.ipfsDocCID && (
-                  <a
-                    href={getIPFSGatewayUrl(parcel.ipfsDocCID)}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ color: "#2563eb", fontWeight: 600, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
-                  >
-                    <span>View Official Deed on IPFS</span>
-                    <ExternalLink size={13} />
-                  </a>
-                )}
-              </div>
-            </div>
-          ))}
+        <div className="panel">
+          <div className="table-scroll">
+            <table className="ledger-table">
+              <thead>
+                <tr>
+                  <th>Certificate ID</th>
+                  <th>Location &amp; area</th>
+                  <th>Token ID</th>
+                  <th>Verified date</th>
+                  <th>Verification TX</th>
+                  <th>Status</th>
+                  <th style={{ textAlign: "right" }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {myTitles.map((p) => {
+                  const tx = txMap[p.parcelId];
+                  return (
+                    <tr key={p.parcelId}>
+                      <td>
+                        <div className="cell-main tabular">{formatCertificateId(p.parcelId)}</div>
+                        <div className="cell-sub tabular">Parcel #{p.parcelId}</div>
+                      </td>
+                      <td>
+                        <div className="cell-main">{cleanLocationText(p.propertyLocation)}</div>
+                        <div className="cell-sub tabular">{Number(p.areaSqFt).toLocaleString()} sq. ft.</div>
+                      </td>
+                      <td className="tabular">#{p.parcelId}</td>
+                      <td style={{ fontSize: "0.82rem", color: "var(--ink-muted)" }}>{p.verifiedAt ? formatDate(p.verifiedAt) : "—"}</td>
+                      <td className="hash" style={{ fontSize: "0.76rem", color: "var(--ink-muted)" }}>
+                        {tx?.txHash ? shortenHash(tx.txHash) : "Unavailable"}
+                      </td>
+                      <td><StatusTag status={p.status} /></td>
+                      <td style={{ textAlign: "right" }}>
+                        <div style={{ display: "inline-flex", gap: "0.35rem", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => setFolioParcel(p)}>View folio</button>
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => runVerify(p)}>
+                            <SearchCheck size={13} /> Verify
+                          </button>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDetailsParcel(p)}>History</button>
+                          {p.ipfsDocCID && (
+                            <a href={getIPFSGatewayUrl(p.ipfsDocCID)} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm" aria-label="Open original deed">
+                              <FileText size={14} />
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
+
+      {/* Printable Archival Deed Folio (Newsreader display typography, NO fake QR) */}
+      <Dialog
+        open={Boolean(folioParcel)}
+        onClose={() => setFolioParcel(null)}
+        large
+        title={folioParcel ? `Title folio ${formatCertificateId(folioParcel.parcelId)}` : ""}
+        footer={
+          <>
+            {folioParcel?.ipfsDocCID && (
+              <a href={getIPFSGatewayUrl(folioParcel.ipfsDocCID)} target="_blank" rel="noreferrer" className="btn btn-secondary no-print">
+                Original deed <ExternalLink size={12} />
+              </a>
+            )}
+            <button type="button" className="btn btn-secondary no-print" onClick={() => window.print()}>
+              <Printer size={14} /> Print folio
+            </button>
+            <button type="button" className="btn btn-primary no-print" onClick={() => setFolioParcel(null)}>Close</button>
+          </>
+        }
+      >
+        {folioParcel && (
+          <div className="deed-folio">
+            <div style={{ textAlign: "center", paddingBottom: "1.4rem", borderBottom: "1px solid var(--rule)", marginBottom: "1.5rem" }}>
+              <div style={{ fontSize: "0.8rem", color: "var(--ink-muted)", marginBottom: 6 }}>
+                LandBlock Civic Blockchain Registry
+              </div>
+              <h2 className="deed-folio-title">Certificate of Land Title</h2>
+              <div style={{ marginTop: "0.75rem" }}>
+                <StatusTag status={folioParcel.status} />
+              </div>
+            </div>
+
+            <dl className="dl-rows">
+              <div className="dl-row"><dt>Certificate reference</dt><dd className="tabular" style={{ fontWeight: 600 }}>{formatCertificateId(folioParcel.parcelId)}</dd></div>
+              <div className="dl-row"><dt>Parcel &amp; NFT token ID</dt><dd className="tabular">Parcel #{folioParcel.parcelId} / BLAND Token #{folioParcel.parcelId}</dd></div>
+              <div className="dl-row"><dt>Registered owner</dt><dd>{currentUser?.fullName || shortenAddress(folioParcel.currentOwner)}</dd></div>
+              <div className="dl-row"><dt>Owner wallet</dt><dd className="hash">{folioParcel.currentOwner}</dd></div>
+              <div className="dl-row"><dt>Property location</dt><dd>{cleanLocationText(folioParcel.propertyLocation)}</dd></div>
+              <div className="dl-row"><dt>Survey number</dt><dd>{extractSurveyNumber(folioParcel.propertyLocation)}</dd></div>
+              <div className="dl-row"><dt>Registered area</dt><dd className="tabular">{Number(folioParcel.areaSqFt).toLocaleString()} sq. ft.</dd></div>
+              <div className="dl-row"><dt>Verification date</dt><dd>{folioParcel.verifiedAt ? formatDate(folioParcel.verifiedAt) : "—"}</dd></div>
+              <div className="dl-row">
+                <dt>Verification transaction</dt>
+                <dd className="hash" style={{ fontSize: "0.78rem" }}>
+                  {txMap[folioParcel.parcelId]?.txHash || "Unavailable from current RPC log scan"}
+                </dd>
+              </div>
+              <div className="dl-row"><dt>IPFS deed identifier</dt><dd className="hash" style={{ fontSize: "0.78rem" }}>{folioParcel.ipfsDocCID || "—"}</dd></div>
+            </dl>
+          </div>
+        )}
+      </Dialog>
+
+      {/* Live Contract Verification Dialog */}
+      <Dialog
+        open={verifyState.open}
+        onClose={() => setVerifyState({ open: false, loading: false, data: null, error: "" })}
+        title="On-chain title verification"
+        subtitle="Direct read from LandRegistry and OwnershipNFT"
+        footer={<button type="button" className="btn btn-ink" onClick={() => setVerifyState({ open: false, loading: false, data: null, error: "" })}>Close</button>}
+      >
+        {verifyState.loading ? (
+          <div style={{ padding: "1.25rem 0" }}><Spinner label="Querying deployed contracts..." /></div>
+        ) : verifyState.error ? (
+          <Notice tone="err"><AlertTriangle size={16} /><span>{verifyState.error}</span></Notice>
+        ) : verifyState.data ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            <Notice tone={verifyState.data.titleExists && verifyState.data.ownersMatch ? "ok" : "warn"}>
+              {verifyState.data.titleExists && verifyState.data.ownersMatch ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+              <span>
+                {verifyState.data.titleExists && verifyState.data.ownersMatch
+                  ? `Synchronized: Registry owner and ERC-721 token #${verifyState.data.parcelId} owner match.`
+                  : verifyState.data.titleExists
+                  ? "Mismatch between LandRegistry owner and OwnershipNFT owner."
+                  : "No ERC-721 token minted for this parcel yet."}
+              </span>
+            </Notice>
+            <dl className="dl-rows">
+              <div className="dl-row"><dt>Chain ID</dt><dd className="tabular">{verifyState.data.chainId ?? "—"}</dd></div>
+              <div className="dl-row"><dt>OwnershipNFT contract</dt><dd className="hash">{verifyState.data.contractAddress || "—"}</dd></div>
+              <div className="dl-row"><dt>Registry owner</dt><dd className="hash">{verifyState.data.registryOwner}</dd></div>
+              {verifyState.data.nftOwner && <div className="dl-row"><dt>NFT owner</dt><dd className="hash">{verifyState.data.nftOwner}</dd></div>}
+              {verifyState.data.tokenURI && <div className="dl-row"><dt>Token URI</dt><dd className="hash">{verifyState.data.tokenURI}</dd></div>}
+              <div className="dl-row"><dt>Verification TX</dt><dd className="hash">{verifyState.data.verifiedTxHash || "Unavailable"}</dd></div>
+            </dl>
+          </div>
+        ) : null}
+      </Dialog>
+
+      <PropertyDetailsModal open={Boolean(detailsParcel)} parcel={detailsParcel} onClose={() => setDetailsParcel(null)} wallet={wallet} />
     </div>
   );
 }

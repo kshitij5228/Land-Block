@@ -1,517 +1,510 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { ethers } from "ethers";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
+import { AccessGate } from "./components/ui/Primitives";
+import { useToast } from "./components/ui/ToastProvider";
+
 import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
+import CitizenDashboardPage from "./pages/CitizenDashboardPage";
 import MarketplacePage from "./pages/MarketplacePage";
 import SellerPage from "./pages/SellerPage";
 import RegistrarPage from "./pages/RegistrarPage";
+import SurveyorPage from "./pages/SurveyorPage";
 import TitlesPage from "./pages/TitlesPage";
 import DisputesPage from "./pages/DisputesPage";
-import { 
-  connectWallet, 
-  getLandRegistryContract, 
-  getDisputeContract, 
-  formatEth 
+import ProfilePage from "./pages/ProfilePage";
+
+import {
+  connectWallet,
+  getReadProvider,
+  checkChainMatch,
+  getLandRegistryContract,
+  getDisputeContract,
+  formatEth,
+  parseContractError,
 } from "./utils/web3";
+import {
+  ROLES,
+  ROUTE_ACCESS,
+  ROUTE_ALIASES,
+  resolveEffectiveRole,
+  getDefaultRouteForRole,
+  parseRouteFromHash,
+} from "./utils/constants";
+
+const STORAGE_KEY = "landblock_user";
+
+function restoreSavedUser() {
+  try {
+    const raw =
+      window.localStorage.getItem(STORAGE_KEY) ||
+      window.sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const u = JSON.parse(raw);
+    if (
+      u?.email?.includes("nakod") ||
+      u?.fullName === "kjnvfd" ||
+      u?._id?.startsWith("usr_1792332575")
+    ) {
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.sessionStorage.removeItem(STORAGE_KEY);
+      return null;
+    }
+    return u;
+  } catch {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.sessionStorage.removeItem(STORAGE_KEY);
+    } catch {}
+    return null;
+  }
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState("home");
+  const { showToast } = useToast();
+
+  const [currentUser, setCurrentUser] = useState(restoreSavedUser);
   const [wallet, setWallet] = useState(null);
+  const [activeTab, setActiveTab] = useState(() => parseRouteFromHash());
   const [authNotice, setAuthNotice] = useState("");
-  // Completely purge legacy login details and start in clean logged-out state
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem("landblock_user");
-      if (saved) {
-        const u = JSON.parse(saved);
-        if (u?.email?.includes("nakod") || u?.fullName === "kjnvfd" || u?._id?.startsWith("usr_1792332575")) {
-          localStorage.removeItem("landblock_user");
-          return null;
-        }
-      }
-      // Always start fresh / logged out unless explicitly signed in this session
-      localStorage.removeItem("landblock_user");
-    } catch (e) {
-      try { localStorage.removeItem("landblock_user"); } catch (_) {}
-    }
-    return null;
-  });
-
-  // Route Guard for Protected Tabs
-  const handleNavigate = (tab) => {
-    const isAuthed = Boolean(currentUser);
-    const protectedTabs = ["seller", "titles", "disputes", "registrar"];
-    if (!isAuthed && protectedTabs.includes(tab)) {
-      setAuthNotice("🔒 Authentication Required: Please sign in or connect your wallet to access this section.");
-      setActiveTab("login");
-      return;
-    }
-    setAuthNotice("");
-    setActiveTab(tab);
-  };
-
-  // Start with completely empty real data
   const [parcels, setParcels] = useState([]);
   const [disputes, setDisputes] = useState([]);
+  const [chainConnected, setChainConnected] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Auto-connect wallet if authorized & listen for changes
-  useEffect(() => {
-    if (window.ethereum) {
-      window.ethereum.on("accountsChanged", (accounts) => {
-        if (accounts.length > 0) {
-          handleAutoConnect();
-        } else {
-          setWallet(null);
-        }
-      });
-      window.ethereum.on("chainChanged", () => {
-        window.location.reload();
-      });
-    }
+  const effectiveRole = resolveEffectiveRole(currentUser, wallet);
 
-    // Attempt read-only on-chain load
-    loadOnChainData();
+  const setRoute = useCallback((rawTab) => {
+    const tab = ROUTE_ALIASES[rawTab] || rawTab;
+    const target = ROUTE_ACCESS[tab] ? tab : "home";
+    setActiveTab(target);
+    try {
+      if (window.location.hash !== `#/${target}`) {
+        window.location.hash = `#/${target}`;
+      }
+    } catch {}
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
-  const handleAutoConnect = async () => {
-    try {
-      const walletData = await connectWallet();
-      setWallet(walletData);
-      await loadOnChainData(walletData.signer);
-    } catch (e) {
-      // ignore
-    }
-  };
+  const handleNavigate = useCallback(
+    (rawTab) => {
+      const tab = ROUTE_ALIASES[rawTab] || rawTab;
+      const rule = ROUTE_ACCESS[tab];
+      if (!rule) {
+        setRoute("home");
+        return;
+      }
+      if (rule.auth && effectiveRole === ROLES.GUEST) {
+        setAuthNotice("Sign in or connect your wallet to open that section.");
+        setRoute("login");
+        return;
+      }
+      setAuthNotice("");
+      setRoute(tab);
+    },
+    [effectiveRole, setRoute]
+  );
 
-  // Load On-Chain Data directly from Smart Contracts
-  const loadOnChainData = async (signerOrProvider) => {
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = parseRouteFromHash();
+      const rule = ROUTE_ACCESS[next];
+      if (rule?.auth && resolveEffectiveRole(currentUser, wallet) === ROLES.GUEST) {
+        setAuthNotice("Sign in or connect your wallet to open that section.");
+        setActiveTab("login");
+        return;
+      }
+      setActiveTab(next);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [currentUser, wallet]);
+
+  useEffect(() => {
+    const rule = ROUTE_ACCESS[activeTab];
+    if (rule?.auth && effectiveRole === ROLES.GUEST) {
+      setAuthNotice("Sign in or connect your wallet to open that section.");
+      setRoute("login");
+    }
+  }, [activeTab, effectiveRole, setRoute]);
+
+  const loadOnChainData = useCallback(async (signerOrProvider) => {
+    setRefreshing(true);
     try {
-      let provider = signerOrProvider;
-      if (!provider) {
-        if (window.ethereum) {
-          provider = new ethers.BrowserProvider(window.ethereum);
-        } else {
-          provider = new ethers.JsonRpcProvider("http://127.0.0.1:8545");
-        }
+      let provider = getReadProvider(signerOrProvider);
+      const match = await checkChainMatch(provider);
+      // If a connected MetaMask provider is on the wrong chain, fall back to local Hardhat RPC for read-only views
+      if (!match.matches && signerOrProvider) {
+        provider = getReadProvider(null);
+      }
+      const registry = getLandRegistryContract(provider);
+      if (!registry) {
+        setChainConnected(false);
+        return;
       }
 
-      const registry = getLandRegistryContract(provider);
-      if (!registry) return;
+      const count = Number(await registry.totalParcels());
+      setChainConnected(true);
 
-      // --- Load Parcels ---
-      const total = await registry.totalParcels();
-      const count = Number(total);
+      const nextParcels = [];
+      for (let i = 1; i <= count; i++) {
+        const p = await registry.getParcel(i);
+        nextParcels.push({
+          parcelId: Number(p.parcelId),
+          currentOwner: p.currentOwner,
+          ipfsDocCID: p.ipfsDocCID,
+          propertyLocation: p.propertyLocation,
+          areaSqFt: Number(p.areaSqFt),
+          priceWei: p.priceWei.toString(),
+          priceEth: formatEth(p.priceWei),
+          status: Number(p.status),
+          registeredAt: Number(p.registeredAt) * 1000,
+          verifiedAt: Number(p.verifiedAt) * 1000,
+          rejectionReason: p.rejectionReason,
+        });
+      }
+      setParcels(nextParcels);
 
-      if (count === 0) {
-        setParcels([]);
-      } else {
-        const onChainParcels = [];
-        for (let i = 1; i <= count; i++) {
-          const p = await registry.getParcel(i);
-          onChainParcels.push({
-            parcelId: Number(p.parcelId),
-            currentOwner: p.currentOwner,
-            ipfsDocCID: p.ipfsDocCID,
-            propertyLocation: p.propertyLocation,
-            areaSqFt: Number(p.areaSqFt),
-            priceWei: p.priceWei.toString(),
-            priceEth: formatEth(p.priceWei),
-            status: Number(p.status),
-            registeredAt: Number(p.registeredAt) * 1000,
-            verifiedAt: Number(p.verifiedAt) * 1000,
-            rejectionReason: p.rejectionReason,
+      const disputeContract = getDisputeContract(provider);
+      if (disputeContract) {
+        const dCount = Number(await disputeContract.totalDisputes());
+        const statusMap = {
+          0: "PENDING",
+          1: "UNDER_INVESTIGATION",
+          2: "RESOLVED_DISMISSED",
+          3: "RESOLVED_UPHELD",
+        };
+        const nextDisputes = [];
+        for (let i = 1; i <= dCount; i++) {
+          const d = await disputeContract.getDispute(i);
+          nextDisputes.push({
+            disputeId: Number(d.disputeId),
+            parcelId: Number(d.parcelId),
+            claimant: d.claimant,
+            respondent: d.respondent,
+            reason: d.reason,
+            evidenceCID: d.evidenceCID,
+            registrarNotes: d.registrarNotes,
+            status: statusMap[Number(d.status)] || "PENDING",
+            createdAt: Number(d.createdAt) * 1000,
+            resolvedAt: Number(d.resolvedAt) * 1000,
+            resolvedBy: d.resolvedBy,
           });
         }
-        setParcels(onChainParcels);
+        setDisputes(nextDisputes);
+      } else {
+        setDisputes([]);
       }
-
-      // --- Load Disputes from DisputeResolution contract ---
-      try {
-        const disputeContract = getDisputeContract(provider);
-        if (disputeContract) {
-          const totalDisputes = await disputeContract.totalDisputes();
-          const dCount = Number(totalDisputes);
-          if (dCount > 0) {
-            const onChainDisputes = [];
-            for (let i = 1; i <= dCount; i++) {
-              try {
-                const d = await disputeContract.getDispute(i);
-                // Map numeric status to string
-                const statusMap = {
-                  0: "PENDING",
-                  1: "UNDER_INVESTIGATION",
-                  2: "RESOLVED_DISMISSED",
-                  3: "RESOLVED_UPHELD",
-                };
-                onChainDisputes.push({
-                  disputeId: Number(d.disputeId),
-                  parcelId: Number(d.parcelId),
-                  claimant: d.claimant,
-                  respondent: d.respondent,
-                  reason: d.reason,
-                  evidenceCID: d.evidenceCID,
-                  registrarNotes: d.registrarNotes,
-                  status: statusMap[Number(d.status)] || "PENDING",
-                  createdAt: Number(d.createdAt) * 1000,
-                  resolvedAt: Number(d.resolvedAt) * 1000,
-                });
-              } catch (_) {
-                // skip individual failed fetch
-              }
-            }
-            setDisputes(onChainDisputes);
-          }
-        }
-      } catch (dispErr) {
-        console.warn("Could not load disputes from chain:", dispErr.message);
-      }
-    } catch (e) {
-      console.warn("Could not query on-chain contracts directly:", e.message);
+    } catch {
+      setChainConnected(false);
+    } finally {
+      setRefreshing(false);
     }
+  }, []);
+
+  const handleConnectWallet = useCallback(async () => {
+    try {
+      const w = await connectWallet();
+      setWallet(w);
+      await loadOnChainData(w.provider);
+      showToast(`Connected ${w.address.slice(0, 6)}...${w.address.slice(-4)} on chain ${w.chainId}.`, "success", "Wallet connected");
+      return w;
+    } catch (err) {
+      showToast(parseContractError(err), "error", "Connection failed");
+      throw err;
+    }
+  }, [loadOnChainData, showToast]);
+
+  const ensureSigner = useCallback(async () => {
+    if (wallet?.signer) return wallet;
+    const w = await connectWallet();
+    setWallet(w);
+    return w;
+  }, [wallet]);
+
+  useEffect(() => {
+    loadOnChainData();
+    if (!window.ethereum) return;
+    const onAccountsChanged = (accounts) => {
+      if (accounts.length > 0) {
+        connectWallet().then((w) => { setWallet(w); loadOnChainData(w.provider); }).catch(() => {});
+      } else {
+        setWallet(null);
+      }
+    };
+    const onChainChanged = () => window.location.reload();
+    window.ethereum.on("accountsChanged", onAccountsChanged);
+    window.ethereum.on("chainChanged", onChainChanged);
+    return () => {
+      window.ethereum.removeListener?.("accountsChanged", onAccountsChanged);
+      window.ethereum.removeListener?.("chainChanged", onChainChanged);
+    };
+  }, [loadOnChainData]);
+
+  const persistUser = (user, rememberMe = true) => {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.sessionStorage.removeItem(STORAGE_KEY);
+      (rememberMe ? window.localStorage : window.sessionStorage).setItem(STORAGE_KEY, JSON.stringify(user));
+    } catch {}
   };
 
-  // Auth Handlers
-  const handleLoginSuccess = (user, walletData) => {
+  const handleLoginSuccess = (user, walletData, rememberMe = true) => {
     setCurrentUser(user);
-    try {
-      localStorage.setItem("landblock_user", JSON.stringify(user));
-    } catch (e) {}
-
+    persistUser(user, rememberMe);
     if (walletData) {
       setWallet(walletData);
+      loadOnChainData(walletData.provider);
     }
-
-    if (user.role === "registrar") {
-      setActiveTab("registrar");
-    } else {
-      setActiveTab("marketplace");
-    }
+    const role = resolveEffectiveRole(user, walletData || wallet);
+    setAuthNotice("");
+    setRoute(getDefaultRouteForRole(role));
   };
 
-  const handleRegisterSuccess = (user) => {
+  const handleRegisterSuccess = (user, walletData) => {
     setCurrentUser(user);
-    try {
-      localStorage.setItem("landblock_user", JSON.stringify(user));
-    } catch (e) {}
-    if (user.role === "registrar") {
-      setActiveTab("registrar");
-    } else {
-      setActiveTab("marketplace");
+    persistUser(user, true);
+    if (walletData) {
+      setWallet(walletData);
+      loadOnChainData(walletData.provider);
     }
+    showToast("Account created.", "success");
+    setRoute(getDefaultRouteForRole(resolveEffectiveRole(user, walletData || wallet)));
   };
 
   const handleLogout = () => {
     setCurrentUser(null);
     setWallet(null);
+    setAuthNotice("");
     try {
-      localStorage.removeItem("landblock_user");
-    } catch (e) {}
-    setActiveTab("home");
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.sessionStorage.removeItem(STORAGE_KEY);
+    } catch {}
+    showToast("Signed out.", "info");
+    setRoute("home");
   };
 
-  // Land Operations (Register, Verify, Buy, List)
-  const handleRegisterLand = async ({ ipfsDocCID, propertyLocation, areaSqFt, propertyType }) => {
-    if (!wallet && !currentUser) {
-      alert("Authentication Required: You must be logged in to register or sell land.");
-      handleNavigate("login");
-      return;
-    }
-    const activeSigner = wallet?.signer;
-    if (activeSigner) {
+  // Real Smart-Contract Write Operations (no fake local fallback)
+  const handleRegisterLand = async ({ ipfsDocCID, propertyLocation, areaSqFt, onPending }) => {
+    const w = await ensureSigner();
+    const registry = getLandRegistryContract(w.signer);
+    if (!registry) throw new Error("LandRegistry contract is not configured.");
+    const tx = await registry.registerLand(ipfsDocCID, propertyLocation, areaSqFt);
+    onPending?.(tx.hash);
+    const receipt = await tx.wait();
+    let parcelId = null;
+    for (const log of receipt.logs || []) {
       try {
-        const registry = getLandRegistryContract(activeSigner);
-        if (registry) {
-          const tx = await registry.registerLand(ipfsDocCID, propertyLocation, areaSqFt);
-          await tx.wait();
-          await loadOnChainData(activeSigner);
-          return;
-        }
-      } catch (err) {
-        console.warn("On-chain register failed, using local update:", err.message);
-      }
+        const parsed = registry.interface.parseLog(log);
+        if (parsed?.name === "LandRegistered") { parcelId = Number(parsed.args.parcelId); break; }
+      } catch {}
     }
-
-    // Local state fallback
-    const newId = parcels.length + 1;
-    const newParcel = {
-      parcelId: newId,
-      currentOwner: wallet?.address || currentUser?.walletAddress || "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-      ipfsDocCID,
-      propertyLocation,
-      areaSqFt,
-      priceWei: "0",
-      priceEth: "0",
-      status: 0, // PENDING_VERIFICATION
-      registeredAt: Date.now(),
-      verifiedAt: 0,
-      propertyType,
-    };
-    setParcels((prev) => [newParcel, ...prev]);
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, parcelId, receipt };
   };
 
-  const handleVerifyLand = async (parcelId, tokenURI) => {
-    if (wallet?.signer) {
-      try {
-        const registry = getLandRegistryContract(wallet.signer);
-        if (registry) {
-          const tx = await registry.verifyLand(parcelId, tokenURI);
-          await tx.wait();
-          await loadOnChainData(wallet.signer);
-          return;
-        }
-      } catch (err) {
-        console.warn("On-chain verify failed:", err.message);
-      }
-    }
-
-    setParcels((prev) =>
-      prev.map((p) =>
-        p.parcelId === parcelId ? { ...p, status: 1, verifiedAt: Date.now() } : p
-      )
-    );
+  const handleVerifyLand = async (parcelId, tokenURI, onPending) => {
+    const w = await ensureSigner();
+    const registry = getLandRegistryContract(w.signer);
+    if (!registry) throw new Error("LandRegistry contract is not configured.");
+    const tx = await registry.verifyLand(parcelId, tokenURI);
+    onPending?.(tx.hash);
+    const receipt = await tx.wait();
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, receipt };
   };
 
-  const handleRejectLand = async (parcelId, reason) => {
-    if (wallet?.signer) {
-      try {
-        const registry = getLandRegistryContract(wallet.signer);
-        if (registry) {
-          const tx = await registry.rejectLand(parcelId, reason);
-          await tx.wait();
-          await loadOnChainData(wallet.signer);
-          return;
-        }
-      } catch (err) {
-        console.warn("On-chain reject failed:", err.message);
-      }
-    }
-
-    setParcels((prev) =>
-      prev.map((p) =>
-        p.parcelId === parcelId ? { ...p, status: 2, rejectionReason: reason } : p
-      )
-    );
+  const handleRejectLand = async (parcelId, reason, onPending) => {
+    const w = await ensureSigner();
+    const registry = getLandRegistryContract(w.signer);
+    if (!registry) throw new Error("LandRegistry contract is not configured.");
+    const tx = await registry.rejectLand(parcelId, reason);
+    onPending?.(tx.hash);
+    const receipt = await tx.wait();
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, receipt };
   };
 
-  const handleListForSale = async (parcelId, priceEth) => {
-    const priceWei = ethers.parseEther(String(priceEth));
-    if (wallet?.signer) {
-      try {
-        const registry = getLandRegistryContract(wallet.signer);
-        if (registry) {
-          const tx = await registry.listLandForSale(parcelId, priceWei);
-          await tx.wait();
-          await loadOnChainData(wallet.signer);
-          return;
-        }
-      } catch (err) {
-        console.warn("On-chain list failed:", err.message);
-      }
-    }
-
-    setParcels((prev) =>
-      prev.map((p) =>
-        p.parcelId === parcelId
-          ? { ...p, status: 3, priceWei: priceWei.toString(), priceEth }
-          : p
-      )
-    );
+  const handleListForSale = async (parcelId, priceEth, onPending) => {
+    const w = await ensureSigner();
+    const registry = getLandRegistryContract(w.signer);
+    if (!registry) throw new Error("LandRegistry contract is not configured.");
+    const tx = await registry.listLandForSale(parcelId, ethers.parseEther(String(priceEth)));
+    onPending?.(tx.hash);
+    const receipt = await tx.wait();
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, receipt };
   };
 
   const handleDelistLand = async (parcelId) => {
-    if (wallet?.signer) {
-      try {
-        const registry = getLandRegistryContract(wallet.signer);
-        if (registry) {
-          const tx = await registry.delistLand(parcelId);
-          await tx.wait();
-          await loadOnChainData(wallet.signer);
-          return;
-        }
-      } catch (err) {
-        console.warn("On-chain delist failed:", err.message);
+    const w = await ensureSigner();
+    const registry = getLandRegistryContract(w.signer);
+    if (!registry) throw new Error("LandRegistry contract is not configured.");
+    const tx = await registry.delistLand(parcelId);
+    const receipt = await tx.wait();
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, receipt };
+  };
+
+  const handleBuyLand = async (parcelId, priceWei, onPending) => {
+    const w = await ensureSigner();
+    const registry = getLandRegistryContract(w.signer);
+    if (!registry) throw new Error("LandRegistry contract is not configured.");
+    const tx = await registry.buyLand(parcelId, { value: priceWei });
+    onPending?.(tx.hash);
+    const receipt = await tx.wait();
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, buyer: w.address, receipt };
+  };
+
+  const handleTransferLand = async (parcelId, to, onPending) => {
+    const w = await ensureSigner();
+    const registry = getLandRegistryContract(w.signer);
+    if (!registry) throw new Error("LandRegistry contract is not configured.");
+    const tx = await registry.transferLand(parcelId, to);
+    onPending?.(tx.hash);
+    const receipt = await tx.wait();
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, receipt };
+  };
+
+  const handleRaiseDispute = async (parcelId, reason, evidenceCID, onPending) => {
+    const w = await ensureSigner();
+    const dispute = getDisputeContract(w.signer);
+    if (!dispute) throw new Error("DisputeResolution contract is not configured.");
+    const tx = await dispute.raiseDispute(parcelId, reason, evidenceCID);
+    onPending?.(tx.hash);
+    const receipt = await tx.wait();
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, receipt };
+  };
+
+  const handleMarkUnderInvestigation = async (disputeId) => {
+    const w = await ensureSigner();
+    const dispute = getDisputeContract(w.signer);
+    if (!dispute) throw new Error("DisputeResolution contract is not configured.");
+    const tx = await dispute.markUnderInvestigation(disputeId);
+    const receipt = await tx.wait();
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, receipt };
+  };
+
+  const handleDismissDispute = async (disputeId, notes, onPending) => {
+    const w = await ensureSigner();
+    const dispute = getDisputeContract(w.signer);
+    if (!dispute) throw new Error("DisputeResolution contract is not configured.");
+    const tx = await dispute.dismissDispute(disputeId, notes);
+    onPending?.(tx.hash);
+    const receipt = await tx.wait();
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, receipt };
+  };
+
+  const handleUpholdDispute = async (disputeId, rightfulOwner, notes, onPending) => {
+    const w = await ensureSigner();
+    const dispute = getDisputeContract(w.signer);
+    if (!dispute) throw new Error("DisputeResolution contract is not configured.");
+    const tx = await dispute.upholdDispute(disputeId, rightfulOwner, notes);
+    onPending?.(tx.hash);
+    const receipt = await tx.wait();
+    await loadOnChainData(w.provider);
+    return { txHash: tx.hash, blockNumber: receipt.blockNumber, receipt };
+  };
+
+  const pendingCount = parcels.filter((p) => p.status === 0).length;
+  const openDisputeCount = disputes.filter((d) => d.status === "PENDING" || d.status === "UNDER_INVESTIGATION").length;
+
+  const renderPage = () => {
+    const rule = ROUTE_ACCESS[activeTab] || { auth: false };
+    if (rule.auth && effectiveRole === ROLES.GUEST) {
+      return <LoginPage authNotice={authNotice || "Sign in to access this section."} onLoginSuccess={handleLoginSuccess} onNavigate={handleNavigate} />;
+    }
+    if (rule.roles && !rule.roles.includes(effectiveRole)) {
+      return (
+        <AccessGate
+          mode="denied"
+          title="Access restricted"
+          description={`Your active role (${effectiveRole}) cannot open this section.`}
+          primaryAction={<button type="button" className="btn btn-primary" onClick={() => setRoute(getDefaultRouteForRole(effectiveRole))}>Go to dashboard</button>}
+          secondaryAction={<button type="button" className="btn btn-secondary" onClick={() => setRoute("home")}>Home</button>}
+        />
+      );
+    }
+
+    switch (activeTab) {
+      case "home":
+        return <HomePage onNavigate={handleNavigate} effectiveRole={effectiveRole} parcels={parcels} disputes={disputes} chainConnected={chainConnected} />;
+      case "login":
+        return <LoginPage authNotice={authNotice} onLoginSuccess={handleLoginSuccess} onNavigate={handleNavigate} />;
+      case "register":
+        return <RegisterPage onRegisterSuccess={handleRegisterSuccess} onNavigate={handleNavigate} />;
+      case "marketplace":
+        return <MarketplacePage parcels={parcels} wallet={wallet} currentUser={currentUser} onBuyLand={handleBuyLand} onConnectWallet={handleConnectWallet} onNavigate={handleNavigate} />;
+      case "citizen-dashboard":
+        return <CitizenDashboardPage parcels={parcels} disputes={disputes} wallet={wallet} currentUser={currentUser} onNavigate={handleNavigate} onConnectWallet={handleConnectWallet} />;
+      case "register-land":
+        return <SellerPage initialView="register" parcels={parcels} wallet={wallet} currentUser={currentUser} onRegisterLand={handleRegisterLand} onListForSale={handleListForSale} onDelistLand={handleDelistLand} onTransferLand={handleTransferLand} onConnectWallet={handleConnectWallet} onNavigate={handleNavigate} />;
+      case "my-properties":
+        return <SellerPage initialView="properties" parcels={parcels} wallet={wallet} currentUser={currentUser} onRegisterLand={handleRegisterLand} onListForSale={handleListForSale} onDelistLand={handleDelistLand} onTransferLand={handleTransferLand} onConnectWallet={handleConnectWallet} onNavigate={handleNavigate} />;
+      case "titles":
+        return <TitlesPage parcels={parcels} wallet={wallet} currentUser={currentUser} onNavigate={handleNavigate} />;
+      case "registrar-dashboard":
+      case "registrar-applications":
+      case "registrar-verification":
+      case "registrar-records":
+      case "registrar-reports": {
+        const map = {
+          "registrar-dashboard": "dashboard",
+          "registrar-applications": "applications",
+          "registrar-verification": "verification",
+          "registrar-records": "records",
+          "registrar-reports": "reports",
+        };
+        return <RegistrarPage activeView={map[activeTab]} parcels={parcels} disputes={disputes} wallet={wallet} onVerifyLand={handleVerifyLand} onRejectLand={handleRejectLand} onConnectWallet={handleConnectWallet} onNavigate={handleNavigate} />;
       }
-    }
-
-    setParcels((prev) =>
-      prev.map((p) => (p.parcelId === parcelId ? { ...p, status: 1, priceEth: "0" } : p))
-    );
-  };
-
-  const handleBuyLand = async (parcelId, priceWei) => {
-    let activeSigner = wallet?.signer;
-    if (!activeSigner) {
-      const w = await connectWallet();
-      setWallet(w);
-      activeSigner = w.signer;
-    }
-    const registry = getLandRegistryContract(activeSigner);
-    if (registry) {
-      const tx = await registry.buyLand(parcelId, { value: priceWei });
-      await tx.wait();
-      await loadOnChainData(activeSigner);
-    }
-  };
-
-  const handleRaiseDispute = async (parcelId, reason, evidenceCID) => {
-    if (wallet?.signer) {
-      try {
-        const dispute = getDisputeContract(wallet.signer);
-        if (dispute) {
-          const tx = await dispute.raiseDispute(parcelId, reason, evidenceCID);
-          await tx.wait();
-          await loadOnChainData(wallet.signer);
-        }
-      } catch (err) {
-        console.warn("On-chain dispute raise notice:", err.message);
+      case "surveyor-dashboard":
+      case "surveyor-inspections":
+      case "surveyor-details":
+      case "surveyor-reports": {
+        const map = {
+          "surveyor-dashboard": "dashboard",
+          "surveyor-inspections": "inspections",
+          "surveyor-details": "details",
+          "surveyor-reports": "reports",
+        };
+        return <SurveyorPage activeView={map[activeTab]} parcels={parcels} wallet={wallet} onNavigate={handleNavigate} />;
       }
+      case "disputes":
+        return <DisputesPage disputes={disputes} parcels={parcels} wallet={wallet} effectiveRole={effectiveRole} onRaiseDispute={handleRaiseDispute} onMarkUnderInvestigation={handleMarkUnderInvestigation} onDismissDispute={handleDismissDispute} onUpholdDispute={handleUpholdDispute} onConnectWallet={handleConnectWallet} />;
+      case "profile":
+        return <ProfilePage currentUser={currentUser} effectiveRole={effectiveRole} wallet={wallet} onConnectWallet={handleConnectWallet} onLogout={handleLogout} />;
+      default:
+        return <HomePage onNavigate={handleNavigate} effectiveRole={effectiveRole} parcels={parcels} disputes={disputes} chainConnected={chainConnected} />;
     }
-
-    const newDispute = {
-      disputeId: disputes.length + 1,
-      parcelId,
-      claimant: wallet?.address || currentUser?.walletAddress || "0xClaimant",
-      reason,
-      evidenceCID,
-      status: "OPEN",
-    };
-    setDisputes((prev) => [newDispute, ...prev]);
-
-    setParcels((prev) =>
-      prev.map((p) => (p.parcelId === parcelId ? { ...p, status: 4 } : p))
-    );
   };
 
-  const handleDismissDispute = async (disputeId, parcelId) => {
-    if (wallet?.signer) {
-      try {
-        const dispute = getDisputeContract(wallet.signer);
-        if (dispute) {
-          const tx = await dispute.dismissDispute(disputeId, "Claim dismissed after investigation");
-          await tx.wait();
-          await loadOnChainData(wallet.signer);
-        }
-      } catch (err) {
-        console.warn("On-chain dismiss dispute notice:", err.message);
-      }
-    }
-    setDisputes((prev) => prev.filter((d) => d.disputeId !== disputeId));
-    setParcels((prev) =>
-      prev.map((p) => (p.parcelId === parcelId ? { ...p, status: 1 } : p))
-    );
-  };
-
-  const handleUpholdDispute = async (disputeId, parcelId, rightfulClaimant) => {
-    if (wallet?.signer) {
-      try {
-        const dispute = getDisputeContract(wallet.signer);
-        if (dispute) {
-          const tx = await dispute.upholdDispute(disputeId, rightfulClaimant, "Claim upheld by registrar");
-          await tx.wait();
-          await loadOnChainData(wallet.signer);
-        }
-      } catch (err) {
-        console.warn("On-chain uphold dispute notice:", err.message);
-      }
-    }
-    setDisputes((prev) => prev.filter((d) => d.disputeId !== disputeId));
-    setParcels((prev) =>
-      prev.map((p) =>
-        p.parcelId === parcelId
-          ? { ...p, status: 1, currentOwner: rightfulClaimant }
-          : p
-      )
-    );
-  };
+  const isAuthSplit = effectiveRole === ROLES.GUEST && (activeTab === "login" || activeTab === "register");
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "#ffffff" }}>
-      {/* Top Navbar */}
-      <Navbar
-        activeTab={activeTab}
-        setActiveTab={handleNavigate}
-        wallet={wallet}
-        currentUser={currentUser}
-        onLogout={handleLogout}
-      />
-
-      {/* Main Pages */}
-      <main style={{ flex: 1 }}>
-        {activeTab === "home" && <HomePage onNavigate={handleNavigate} />}
-
-        {activeTab === "marketplace" && (
-          <MarketplacePage
-            parcels={parcels}
-            wallet={wallet}
-            currentUser={currentUser}
-            onBuyLand={handleBuyLand}
-            onNavigate={handleNavigate}
-          />
-        )}
-
-        {activeTab === "seller" && (
-          <SellerPage
-            parcels={parcels}
-            wallet={wallet}
-            currentUser={currentUser}
-            onRegisterLand={handleRegisterLand}
-            onListForSale={handleListForSale}
-            onDelistLand={handleDelistLand}
-            onNavigate={handleNavigate}
-          />
-        )}
-
-        {activeTab === "titles" && (
-          <TitlesPage
-            parcels={parcels}
-            wallet={wallet}
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-          />
-        )}
-
-        {activeTab === "disputes" && (
-          <DisputesPage
-            disputes={disputes}
-            wallet={wallet}
-            currentUser={currentUser}
-            onRaiseDispute={handleRaiseDispute}
-            onDismissDispute={handleDismissDispute}
-            onUpholdDispute={handleUpholdDispute}
-            onNavigate={handleNavigate}
-          />
-        )}
-
-        {activeTab === "registrar" && (
-          <RegistrarPage
-            parcels={parcels}
-            wallet={wallet}
-            onVerifyLand={handleVerifyLand}
-            onRejectLand={handleRejectLand}
-          />
-        )}
-
-        {activeTab === "login" && (
-          <LoginPage
-            authNotice={authNotice}
-            onLoginSuccess={handleLoginSuccess}
-            onNavigate={handleNavigate}
-          />
-        )}
-
-        {activeTab === "register" && (
-          <RegisterPage
-            onRegisterSuccess={handleRegisterSuccess}
-            onNavigate={handleNavigate}
-          />
-        )}
-      </main>
-
-      {/* Footer */}
-      <Footer onNavigate={handleNavigate} />
-    </div>
+    <Navbar
+      activeTab={activeTab}
+      setActiveTab={handleNavigate}
+      effectiveRole={effectiveRole}
+      wallet={wallet}
+      currentUser={currentUser}
+      chainConnected={chainConnected}
+      pendingCount={pendingCount}
+      disputeCount={openDisputeCount}
+      onConnectWallet={handleConnectWallet}
+      onRefreshData={() => loadOnChainData(wallet?.provider)}
+      refreshing={refreshing}
+      onLogout={handleLogout}
+    >
+      {renderPage()}
+      {!isAuthSplit && <Footer onNavigate={handleNavigate} compact={effectiveRole !== ROLES.GUEST} />}
+    </Navbar>
   );
 }

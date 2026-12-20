@@ -22,7 +22,10 @@ async function startBlockchainSync() {
     const registryAddress = deployment.contracts.LandRegistry;
     const disputeAddress = deployment.contracts.DisputeResolution;
 
-    const rpcUrl = process.env.SEPOLIA_RPC_URL || process.env.LOCAL_RPC_URL || "http://127.0.0.1:8545";
+    const isSepolia = deployment.network === "sepolia" || deployment.chainId === 11155111;
+    const rpcUrl = isSepolia
+      ? (process.env.SEPOLIA_RPC_URL || "https://rpc.sepolia.org")
+      : (process.env.LOCAL_RPC_URL || "http://127.0.0.1:8545");
     const provider = new ethers.JsonRpcProvider(rpcUrl);
 
     // Test connection with short timeout
