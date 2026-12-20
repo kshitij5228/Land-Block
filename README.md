@@ -47,36 +47,11 @@ LandBlock is a full-stack decentralized land registry built on Ethereum, IPFS, E
 
 ## How it works
 
-```mermaid
-flowchart LR
-  UI["React + Vite<br/>(Port 3000)"]
-  MM["MetaMask<br/>(ethers.js v6)"]
-  API["Express API<br/>(Port 5000)"]
-  IPFS["Pinata IPFS<br/>(+ local cache)"]
-  DB["MongoDB<br/>(optional index)"]
-  CHAIN["Ethereum / Hardhat<br/>(Port 8545 · Chain 31337)"]
-
-  UI --> API
-  API --> IPFS
-  API -. "event sync" .-> DB
-  UI --> MM --> CHAIN
-  CHAIN -. "events" .-> API
-```
+<img src="docs/architecture.svg" alt="LandBlock system architecture" width="100%" />
 
 ### Parcel lifecycle
 
-```mermaid
-stateDiagram-v2
-  [*] --> PENDING_VERIFICATION: registerLand()
-  PENDING_VERIFICATION --> VERIFIED: verifyLand() + mint BLAND NFT
-  PENDING_VERIFICATION --> REJECTED: rejectLand(reason)
-  REJECTED --> VERIFIED: verifyLand()
-  VERIFIED --> LISTED_FOR_SALE: listLandForSale(priceWei)
-  LISTED_FOR_SALE --> VERIFIED: delistLand() / buyLand()
-  VERIFIED --> DISPUTED: raiseDispute()
-  LISTED_FOR_SALE --> DISPUTED: raiseDispute()
-  DISPUTED --> VERIFIED: dismissDispute() / upholdDispute()
-```
+<img src="docs/lifecycle.svg" alt="LandRegistry parcel status lifecycle" width="100%" />
 
 ---
 

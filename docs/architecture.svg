@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 320" width="1100" height="320" role="img" aria-label="LandBlock System Architecture">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0b5d4b"/>
+    </marker>
+    <marker id="arr-dash" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#5b6572"/>
+    </marker>
+  </defs>
+
+  <!-- Crisp light drafting card so it stays legible on both GitHub Light & Dark -->
+  <rect width="1100" height="320" rx="10" fill="#fafbfb" stroke="#dce2e6" stroke-width="1.5"/>
+
+  <!-- Header label -->
+  <text x="36" y="34" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#5b6572">System architecture</text>
+  <line x1="36" y1="48" x2="1064" y2="48" stroke="#e4eaee" stroke-width="1"/>
+
+  <!-- Node: React Frontend -->
+  <g transform="translate(46, 102)">
+    <rect width="204" height="114" rx="6" fill="#ffffff" stroke="#0b5d4b" stroke-width="1.8"/>
+    <rect width="204" height="6" rx="3" fill="#0b5d4b"/>
+    <text x="20" y="36" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="15" font-weight="700" fill="#111827">React + Vite UI</text>
+    <text x="20" y="56" font-family="IBM Plex Mono, Consolas, monospace" font-size="11.5" fill="#0b5d4b">localhost:3000</text>
+    <text x="20" y="80" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="12" fill="#5b6572">Citizen, Registrar,</text>
+    <text x="20" y="96" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="12" fill="#5b6572">Surveyor workspaces</text>
+  </g>
+
+  <!-- Node: Express API -->
+  <g transform="translate(340, 74)">
+    <rect width="212" height="84" rx="6" fill="#ffffff" stroke="#bcc6cd" stroke-width="1.5"/>
+    <text x="20" y="30" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#111827">Express API</text>
+    <text x="20" y="48" font-family="IBM Plex Mono, Consolas, monospace" font-size="11" fill="#5b6572">localhost:5000</text>
+    <text x="20" y="68" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#5b6572">Auth, Multer upload, event sync</text>
+  </g>
+
+  <!-- Node: MetaMask / ethers.js -->
+  <g transform="translate(340, 184)">
+    <rect width="212" height="84" rx="6" fill="#ffffff" stroke="#bcc6cd" stroke-width="1.5"/>
+    <text x="20" y="30" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#111827">MetaMask + ethers.js</text>
+    <text x="20" y="48" font-family="IBM Plex Mono, Consolas, monospace" font-size="11" fill="#5b6572">Wallet signing &amp; RPC</text>
+    <text x="20" y="68" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#5b6572">Direct reads from chain 31337</text>
+  </g>
+
+  <!-- Node: IPFS / Pinata -->
+  <g transform="translate(646, 68)">
+    <rect width="196" height="72" rx="6" fill="#eef6f4" stroke="#9fc9be" stroke-width="1.4"/>
+    <text x="18" y="29" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#0d2b24">IPFS / Pinata</text>
+    <text x="18" y="50" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#3b5e54">Deeds, evidence, JSON metadata</text>
+  </g>
+
+  <!-- Node: MongoDB -->
+  <g transform="translate(866, 68)">
+    <rect width="190" height="72" rx="6" fill="#ffffff" stroke="#bcc6cd" stroke-width="1.4" stroke-dasharray="5 3"/>
+    <text x="18" y="29" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#111827">MongoDB</text>
+    <text x="18" y="50" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#5b6572">Optional search index &amp; users</text>
+  </g>
+
+  <!-- Node: Ethereum / Hardhat -->
+  <g transform="translate(646, 174)">
+    <rect width="410" height="104" rx="6" fill="#0d2b24"/>
+    <text x="22" y="30" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="15" font-weight="700" fill="#ffffff">Ethereum Smart Contracts</text>
+    <text x="22" y="49" font-family="IBM Plex Mono, Consolas, monospace" font-size="11" fill="#8fd3c2">Hardhat localhost:8545 (31337)  /  Sepolia</text>
+    <text x="22" y="74" font-family="IBM Plex Mono, Consolas, monospace" font-size="11" fill="#d3e6e0">LandRegistry.sol  ·  OwnershipNFT.sol (BLAND)</text>
+    <text x="22" y="92" font-family="IBM Plex Mono, Consolas, monospace" font-size="11" fill="#d3e6e0">LandAccessControl.sol  ·  DisputeResolution.sol</text>
+  </g>
+
+  <!-- Arrows: UI -> API & UI -> MetaMask -->
+  <path d="M 250 136 H 295 V 116 H 336" fill="none" stroke="#0b5d4b" stroke-width="1.8" marker-end="url(#arr)"/>
+  <text x="266" y="108" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="10.5" fill="#0b5d4b" font-weight="600">REST /api</text>
+
+  <path d="M 250 182 H 295 V 226 H 336" fill="none" stroke="#0b5d4b" stroke-width="1.8" marker-end="url(#arr)"/>
+  <text x="262" y="242" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="10.5" fill="#0b5d4b" font-weight="600">sign tx</text>
+
+  <!-- API -> IPFS -->
+  <line x1="552" y1="104" x2="642" y2="104" stroke="#0b5d4b" stroke-width="1.8" marker-end="url(#arr)"/>
+  <text x="568" y="96" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="10.5" fill="#0b5d4b" font-weight="600">CID / cache</text>
+
+  <!-- API -> MongoDB (optional dashed) -->
+  <path d="M 552 84 H 862" fill="none" stroke="#5b6572" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr-dash)"/>
+  <text x="720" y="61" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="10.5" fill="#5b6572">optional fallback: users.json</text>
+
+  <!-- MetaMask -> Chain -->
+  <line x1="552" y1="226" x2="642" y2="226" stroke="#0b5d4b" stroke-width="1.8" marker-end="url(#arr)"/>
+  <text x="566" y="218" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="10.5" fill="#0b5d4b" font-weight="600">JSON-RPC</text>
+
+  <!-- Chain events -> API (dashed) -->
+  <path d="M 646 196 H 604 V 140 H 556" fill="none" stroke="#5b6572" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr-dash)"/>
+  <text x="556" y="160" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="10" fill="#5b6572">live events</text>
+
+  <!-- Legend -->
+  <g transform="translate(36, 294)" font-family="IBM Plex Sans, Inter, Segoe UI, Arial, sans-serif" font-size="11" fill="#5b6572">
+    <line x1="0" y1="-4" x2="22" y2="-4" stroke="#0b5d4b" stroke-width="1.8"/>
+    <text x="28" y="0">Primary runtime flow</text>
+    <line x1="170" y1="-4" x2="192" y2="-4" stroke="#5b6572" stroke-width="1.3" stroke-dasharray="4 3"/>
+    <text x="198" y="0">Optional (active when MongoDB is connected)</text>
+  </g>
+</svg>
